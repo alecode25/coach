@@ -1,0 +1,367 @@
+// Motore biomeccanico dello squat: porting di squat_engine.py.
+// Nessuna dipendenza dal browser: riceve i landmark e restituisce stato e feedback.
+
+// ---------- Utilita' vettoriali ----------
+const sub = (a, b) => a.map((v, i) => v - b[i]);
+const dot = (a, b) => a.reduce((s, v, i) => s + v * b[i], 0);
+const norm = (a) => Math.sqrt(dot(a, a));
+const clip = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+const mean = (xs) => xs.reduce((s, v) => s + v, 0) / xs.length;
+const median = (xs) => {
+  const s = [...xs].sort((a, b) => a - b);
+  const m = s.length >> 1;
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+};
+const meanVec = (vs) => vs[0].map((_, k) => mean(vs.map((v) => v[k])));
+const medianVec = (vs) => vs[0].map((_, k) => median(vs.map((v) => v[k])));
+
+function angle3d(a, b, c) {
+  const ba = sub(a, b);
+  const bc = sub(c, b);
+  const cos = dot(ba, bc) / (norm(ba) * norm(bc) + 1e-6);
+  return (Math.acos(clip(cos, -1, 1)) * 180) / Math.PI;
+}
+
+// ---------- One Euro Filter (anti-tremolio) ----------
+class OneEuroFilter {
+  constructor(t0, x0, minCutoff = 1.2, beta = 0.05, dCutoff = 1.0) {
+    this.minCutoff = minCutoff;
+    this.beta = beta;
+    this.dCutoff = dCutoff;
+    this.xPrev = [...x0];
+    this.dxPrev = x0.map(() => 0);
+    this.tPrev = t0;
+  }
+  _alpha(te, cutoff) {
+    const r = 2 * Math.PI * cutoff * te;
+    return r / (r + 1);
+  }
+  call(t, x) {
+    const te = t - this.tPrev;
+    if (te <= 1e-6) return this.xPrev;
+    const aD = this._alpha(te, this.dCutoff);
+    const dx = x.map((v, i) => (v - this.xPrev[i]) / te);
+    const dxHat = dx.map((v, i) => aD * v + (1 - aD) * this.dxPrev[i]);
+    const xHat = x.map((v, i) => {
+      const a = this._alpha(te, this.minCutoff + this.beta * Math.abs(dxHat[i]));
+      return a * v + (1 - a) * this.xPrev[i];
+    });
+    this.xPrev = xHat;
+    this.dxPrev = dxHat;
+    this.tPrev = t;
+    return xHat;
+  }
+}
+
+// ---------- Costanti ----------
+// Indici MediaPipe per lato (0 = sinistro, 1 = destro)
+const SPALLA = [11, 12], ANCA = [23, 24], GINOCCHIO = [25, 26];
+const CAVIGLIA = [27, 28], TALLONE = [29, 30], PUNTA = [31, 32];
+export const INDICI = [SPALLA, ANCA, GINOCCHIO, CAVIGLIA, TALLONE, PUNTA].flat();
+
+const SOGLIA_TALLONE_M = 0.045;
+const SOGLIA_VALGO = 0.82;
+const SOGLIA_SCHIENA_DEG = 8.0;
+
+const FRASI_ERRORI = {
+  "POCO PROFONDO": "Scendi di più",
+  "TALLONI SOLLEVATI": "Tieni i talloni a terra",
+  "GINOCCHIA IN DENTRO": "Spingi le ginocchia in fuori",
+  "SCHIENA TROPPO INCLINATA": "Tieni il petto più alto, schiena più dritta",
+};
+
+const COLORI = {
+  calibra: "#0090c8", ok: "#00b400", errore: "#dc0000",
+  avviso: "#ff8c00", lavoro: "#0082c8",
+};
+
+export class SquatEngine {
+  /** parla(testo) e salva(riga) sono callback opzionali fornite dall'app. */
+  constructor({ parla = () => {}, salva = () => {} } = {}) {
+    this.parla = parla;
+    this.salva = salva;
+    this.repCount = 0;
+    this.ultimoRisultato = "";
+    this.profilo = false;
+    this.lato = 0; // lato piu visibile, usato di profilo
+    this.ultimoT = null;
+    this.filtri = new Map();
+    this.resetCalibration();
+  }
+
+  resetCalibration(testo = "RESTA FERMO IN PIEDI (Calibrazione...)") {
+    this.state = "CALIBRATING"; // CALIBRATING -> IDLE -> DISCESA -> RISALITA
+    this.calibBuffer = [];
+    this.baseline = null;
+    this.cambioVistaDa = null;
+    this.feedbackText = testo;
+    this.feedbackColor = COLORI.calibra;
+  }
+
+  _filtra(chiave, t, valore, beta) {
+    let f = this.filtri.get(chiave);
+    if (!f) {
+      f = new OneEuroFilter(t, valore, 1.5, beta);
+      this.filtri.set(chiave, f);
+    }
+    return f.call(t, valore);
+  }
+
+  _aggiornaVista(p3, vis) {
+    // Quanto sono ruotate anche e spalle: 0 = frontale, 90 = profilo
+    const dx = Math.abs(p3[23][0] - p3[24][0]) + Math.abs(p3[11][0] - p3[12][0]);
+    const dz = Math.abs(p3[23][2] - p3[24][2]) + Math.abs(p3[11][2] - p3[12][2]);
+    const rotazione = (Math.atan2(dz, dx) * 180) / Math.PI;
+    // Due soglie diverse, per non saltare avanti e indietro
+    this.profilo = rotazione > (this.profilo ? 40 : 55);
+
+    const punteggio = [0, 1].map((i) =>
+      [ANCA, GINOCCHIO, CAVIGLIA, TALLONE, PUNTA].reduce((s, g) => s + vis[g[i]], 0));
+    if ((this.state === "CALIBRATING" || this.state === "IDLE") &&
+        punteggio[1 - this.lato] > punteggio[this.lato] + 0.3) {
+      this.lato = 1 - this.lato;
+    }
+  }
+
+  /** t in secondi; lm3d: world landmarks {x,y,z}; lm2d: landmark immagine {x,y,visibility}; aspect = larghezza/altezza. */
+  update(t, lm3d, lm2d, aspect) {
+    // Persona persa per piu di un secondo
+    if (this.ultimoT !== null && t - this.ultimoT > 1.0) {
+      this.filtri.clear();
+      if (this.state === "RISALITA" && this._risalitaAvanzata()) {
+        this._chiudiRep(t); // si e' girato/uscito a rep finita: valuta comunque
+      } else if (this.state === "DISCESA" || this.state === "RISALITA") {
+        this.state = "IDLE";
+      }
+    }
+    this.ultimoT = t;
+
+    const vis = {}, p3 = {}, p2 = {};
+    for (const i of INDICI) {
+      vis[i] = lm2d[i].visibility ?? 0;
+      p3[i] = this._filtra(`3d${i}`, t, [lm3d[i].x, lm3d[i].y, lm3d[i].z], 2.0);
+      p2[i] = this._filtra(`2d${i}`, t, [lm2d[i].x * aspect, lm2d[i].y], 5.0);
+    }
+
+    this._aggiornaVista(p3, vis);
+    const lati = this.profilo ? [this.lato] : [0, 1];
+
+    const ginocchio = mean(lati.map((i) => angle3d(p3[ANCA[i]], p3[GINOCCHIO[i]], p3[CAVIGLIA[i]])));
+    const media = (g) => meanVec(lati.map((i) => p3[g[i]]));
+    const anche = media(ANCA), spalle = media(SPALLA);
+    const schiena = angle3d(spalle, anche, [anche[0], anche[1] - 1, anche[2]]);
+    const hipKnee = media(GINOCCHIO)[1] - anche[1];
+
+    const larghezza = (g) => Math.hypot(p3[g[0]][0] - p3[g[1]][0], p3[g[0]][2] - p3[g[1]][2]);
+    const valgo = larghezza(GINOCCHIO) / (larghezza(CAVIGLIA) + 1e-6);
+
+    // Talloni: differenza verticale punta-tallone nell'immagine, solo per i piedi visibili.
+    // Di profilo i landmark del piede sono instabili: serve una visibilita' alta.
+    const vmin = this.profilo ? 0.7 : 0.5;
+    const piedi = {};
+    for (const i of [0, 1]) {
+      if (Math.min(vis[TALLONE[i]], vis[PUNTA[i]]) > vmin) piedi[i] = p2[PUNTA[i]][1] - p2[TALLONE[i]][1];
+    }
+
+    if (this.state === "CALIBRATING") {
+      this._calibra(t, ginocchio, p3, p2, piedi, valgo);
+      return ginocchio;
+    }
+    if (this.state === "IDLE" && this._vistaCambiata(t, ginocchio)) {
+      this.resetCalibration("VISTA CAMBIATA: resta fermo un secondo");
+      return ginocchio;
+    }
+    this._macchinaAStati(t, ginocchio, schiena, hipKnee, valgo, piedi, lati);
+    return ginocchio;
+  }
+
+  _calibra(t, ginocchio, p3, p2, piedi, valgo) {
+    if (ginocchio <= 160) {
+      this.calibBuffer.length = 0;
+      return;
+    }
+    const lungh = (p, a, b, i) => norm(sub(p[a[i]], p[b[i]]));
+    this.calibBuffer.push({
+      t, ginocchio, valgo, piedi,
+      femore: mean([0, 1].map((i) => lungh(p3, ANCA, GINOCCHIO, i))),
+      tibia: mean([0, 1].map((i) => lungh(p3, GINOCCHIO, CAVIGLIA, i))),
+      tibia2d: [0, 1].map((i) => lungh(p2, GINOCCHIO, CAVIGLIA, i)),
+    });
+    const b = this.calibBuffer;
+    if (b.length < 8 || t - b[0].t < 1.2) return;
+
+    const femoreTibia = median(b.map((x) => x.femore / (x.tibia + 1e-6)));
+    const talloni = {};
+    for (const i of [0, 1]) {
+      const valori = b.filter((x) => i in x.piedi).map((x) => x.piedi[i]);
+      if (valori.length) talloni[i] = median(valori);
+    }
+    this.baseline = {
+      talloni,
+      ginocchio: median(b.map((x) => x.ginocchio)),
+      maxLean: 38 + clip((femoreTibia - 1) * 25, 0, 15),
+      valgo: median(b.map((x) => x.valgo)),
+      tibia: median(b.map((x) => x.tibia)),
+      tibia2d: medianVec(b.map((x) => x.tibia2d)),
+      profilo: this.profilo,
+    };
+    this.state = "IDLE";
+    this.feedbackText = "CALIBRATO! Inizia lo Squat";
+    this.feedbackColor = COLORI.ok;
+  }
+
+  _vistaCambiata(t, ginocchio) {
+    if (this.profilo === this.baseline.profilo || ginocchio < this.baseline.ginocchio - 12) {
+      this.cambioVistaDa = null;
+      return false;
+    }
+    if (this.cambioVistaDa === null) this.cambioVistaDa = t;
+    return t - this.cambioVistaDa > 1.0;
+  }
+
+  _risalitaAvanzata() {
+    // Almeno meta' della risalita fatta: la rep si puo' valutare
+    const escursione = this.baseline.ginocchio - this.minKneeAngle;
+    return this.picco > this.minKneeAngle + 0.5 * escursione;
+  }
+
+  _macchinaAStati(t, ginocchio, schiena, hipKnee, valgo, piedi, lati) {
+    const inPiedi = this.baseline.ginocchio;
+    const sogliaInizio = inPiedi - 20;
+
+    if (this.state === "IDLE") {
+      if (ginocchio < sogliaInizio) {
+        this._iniziaRep(t, ginocchio);
+      } else {
+        if (ginocchio > inPiedi - 8) { // da fermo, segue piccoli riassestamenti
+          for (const i in piedi) {
+            const vecchio = this.baseline.talloni[i] ?? piedi[i];
+            this.baseline.talloni[i] = 0.95 * vecchio + 0.05 * piedi[i];
+          }
+        }
+        return;
+      }
+    }
+
+    this._misura(schiena, valgo, piedi, lati);
+    if (ginocchio < this.minKneeAngle) {
+      this.minKneeAngle = ginocchio;
+      this.bottomHipKneeDiff = hipKnee;
+    }
+    const escursione = inPiedi - this.minKneeAngle;
+
+    if (this.state === "DISCESA") {
+      // Risalita confermata: 8 gradi sopra il minimo, per due fotogrammi di fila
+      this.confermeSu = ginocchio > this.minKneeAngle + 8 ? this.confermeSu + 1 : 0;
+      if (this.confermeSu >= 2) {
+        this.state = "RISALITA";
+        this.picco = ginocchio;
+        this.tProgresso = t;
+        this.tRisalita = t;
+        this.feedbackText = "SPINTA...";
+      }
+      return;
+    }
+
+    // RISALITA: la rep finisce al 75% della risalita, o se ti fermi, senza aspettare le gambe tese
+    if (ginocchio > this.picco + 2) this.tProgresso = t; // sta ancora salendo
+    this.picco = Math.max(this.picco, ginocchio);
+    const sogliaFine = Math.max(Math.min(inPiedi - 15, this.minKneeAngle + 0.75 * escursione), sogliaInizio + 3);
+    const fermo = t - this.tProgresso > 0.7 && this._risalitaAvanzata();
+    const troppoLunga = t - this.tRisalita > 5.0;
+    if (ginocchio >= sogliaFine || fermo || troppoLunga) {
+      this._chiudiRep(t);
+    } else if (ginocchio < this.picco - 20) {
+      // Ridiscesa senza essere risalito del tutto
+      if (this.picco > this.minKneeAngle + 0.6 * escursione) {
+        this._chiudiRep(t);
+        this._iniziaRep(t, ginocchio);
+      } else {
+        this.state = "DISCESA";
+        this.confermeSu = 0;
+      }
+    }
+  }
+
+  _iniziaRep(t, ginocchio) {
+    this.confermeSu = 0;
+    this.state = "DISCESA";
+    this.inizioRep = t;
+    this.minKneeAngle = ginocchio;
+    this.picco = ginocchio;
+    this.bottomHipKneeDiff = 1.0;
+    this.maxHeelLift = 0;
+    this.minKneeAnkleRatio = 1.0;
+    this.maxTorsoLeanExcess = 0;
+    this.ultimi = { tallone: [], valgo: [], schiena: [] };
+    this.feedbackText = "DISCESA...";
+    this.feedbackColor = COLORI.lavoro;
+  }
+
+  _stabile(nome, valore, n = 3) {
+    // Mediana degli ultimi n valori: pochi fotogrammi sbagliati non contano
+    const coda = this.ultimi[nome];
+    coda.push(valore);
+    if (coda.length > n) coda.splice(0, coda.length - n);
+    return coda.length === n ? median(coda) : null;
+  }
+
+  _misura(schiena, valgo, piedi, lati) {
+    const alzate = lati.filter((i) => i in piedi && i in this.baseline.talloni)
+      .map((i) => (piedi[i] - this.baseline.talloni[i]) / (this.baseline.tibia2d[i] + 1e-6));
+    if (alzate.length) {
+      // Di profilo mediana su 9 fotogrammi: gli scatti del piede vengono scartati
+      const v = this._stabile("tallone", mean(alzate) * this.baseline.tibia, this.profilo ? 9 : 3);
+      if (v !== null) this.maxHeelLift = Math.max(this.maxHeelLift, v);
+    }
+    // Le ginocchia in dentro si vedono solo di fronte
+    if (!this.profilo) {
+      const v = this._stabile("valgo", valgo / (this.baseline.valgo + 1e-6));
+      if (v !== null) this.minKneeAnkleRatio = Math.min(this.minKneeAnkleRatio, v);
+    }
+    const v = this._stabile("schiena", schiena - this.baseline.maxLean);
+    if (v !== null) this.maxTorsoLeanExcess = Math.max(this.maxTorsoLeanExcess, v);
+  }
+
+  _chiudiRep(t) {
+    this.state = "IDLE";
+    // Movimenti minimi o troppo rapidi non sono ripetizioni
+    if (t - this.inizioRep < 0.6 || this.minKneeAngle > this.baseline.ginocchio - 40) {
+      this.feedbackText = "Movimento troppo piccolo: non contato";
+      this.feedbackColor = COLORI.avviso;
+      this.parla("Movimento troppo piccolo");
+      return;
+    }
+    this.repCount += 1;
+    this._valutaRep();
+  }
+
+  _valutaRep() {
+    const errori = [];
+    // Di profilo piu' permissivo: un ginocchio a circa 90-100 gradi e' gia una buona profondita'
+    const [diffMax, angoloMax] = this.profilo ? [0.07, 100] : [0.04, 85];
+    if (this.bottomHipKneeDiff > diffMax && this.minKneeAngle > angoloMax) errori.push("POCO PROFONDO");
+    // Di profilo il piede non e' misurabile in modo affidabile: controllo solo di fronte
+    if (!this.profilo && this.maxHeelLift > SOGLIA_TALLONE_M) errori.push("TALLONI SOLLEVATI");
+    if (this.minKneeAnkleRatio < SOGLIA_VALGO) errori.push("GINOCCHIA IN DENTRO");
+    if (this.maxTorsoLeanExcess > SOGLIA_SCHIENA_DEG) errori.push("SCHIENA TROPPO INCLINATA");
+
+    const esito = errori.length ? errori.join(" + ") : "SQUAT PERFETTO";
+    this.feedbackColor = errori.length ? COLORI.errore : COLORI.ok;
+    this.feedbackText = `REP ${this.repCount}: ${esito}`;
+    this.ultimoRisultato = this.feedbackText;
+
+    this.parla(errori.length ? errori.map((e) => FRASI_ERRORI[e]).join(". ") : "Perfetto");
+
+    this.salva({
+      timestamp: Math.round(Date.now() / 10) / 100,
+      rep: this.repCount,
+      min_knee_angle: +this.minKneeAngle.toFixed(1),
+      hip_knee_diff_m: +this.bottomHipKneeDiff.toFixed(3),
+      max_heel_lift_m: +this.maxHeelLift.toFixed(3),
+      min_knee_ratio: +this.minKneeAnkleRatio.toFixed(2),
+      torso_excess_deg: +this.maxTorsoLeanExcess.toFixed(1),
+      esito,
+    });
+  }
+}
