@@ -12,8 +12,13 @@ allenamento, funziona anche offline. Vercel la pubblica a ogni push. In locale:
 python -m http.server 8000 -d web    # poi apri http://localhost:8000
 ```
 
-La fotocamera richiede `https` oppure `localhost`. Le voci Sara e Nicola sono clip generate con Kokoro-82M
-(Apache 2.0) da `strumenti/genera_voci.py`; in alternativa si usa la voce del dispositivo.
+La fotocamera richiede `https` oppure `localhost`. In alternativa alle voci
+registrate si può usare quella del dispositivo.
+
+Voci (clip generate con `strumenti/genera_voci.py`, tagliate e normalizzate nel volume):
+
+- Serena: [Piper it_IT-serena-high](https://huggingface.co/rhasspy/piper-voices/tree/main/it/it_IT/serena/high), CC BY 4.0
+- Giovanni: [Kyutai Pocket TTS](https://huggingface.co/kyutai/pocket-tts), CC BY 4.0, voce da Mozilla Common Voice
 
 ## Versione desktop (Python)
 

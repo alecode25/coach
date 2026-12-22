@@ -5,89 +5,104 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Squat Coach</title>
 <meta name="description" content="Conta gli squat con la fotocamera e corregge la tecnica a voce.">
-<meta name="theme-color" content="#070b0c">
+<meta name="theme-color" content="#050707">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <meta name="apple-mobile-web-app-title" content="Squat Coach">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<link rel="preload" href="fonts/anybody.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/sofia.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 
-<main id="casa">
-  <header class="testata">
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-allenati" viewBox="0 0 24 24"><path d="M3 9.5v5M6.5 6.5v11M17.5 6.5v11M21 9.5v5M6.5 12h11"/></symbol>
+  <symbol id="i-progressi" viewBox="0 0 24 24"><path d="M5 20v-6M12 20V4M19 20v-10"/></symbol>
+  <symbol id="i-voce" viewBox="0 0 24 24"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM15.5 9a4 4 0 0 1 0 6M18.2 6.3a8 8 0 0 1 0 11.4"/></symbol>
+  <symbol id="i-muto" viewBox="0 0 24 24"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM16 9.5l5 5M21 9.5l-5 5"/></symbol>
+  <symbol id="i-ricalibra" viewBox="0 0 24 24"><path d="M20 11.5A8 8 0 1 0 18 17.3M20.5 6v5.5H15"/></symbol>
+  <symbol id="i-fine" viewBox="0 0 24 24"><rect x="6.5" y="6.5" width="11" height="11" rx="2.5"/></symbol>
+</svg>
+
+<div id="casa">
+  <main id="v-allenati" class="vista">
     <h1>Squat Coach</h1>
-    <button id="btnInstalla" class="testuale" hidden>Installa l'app</button>
-  </header>
+    <section class="scheda oggi">
+      <div class="numeri">
+        <p><b id="oggiN">0</b><span>squat oggi</span></p>
+        <p id="oggiP"><b id="oggiPerc"></b><span>perfetti</span></p>
+      </div>
+      <div id="settimana" role="img"></div>
+    </section>
+    <button id="btnAvvia" class="primario">Inizia allenamento</button>
+    <p id="errore" role="alert" hidden></p>
+    <section class="prepara">
+      <h2>Come posizionarti</h2>
+      <ol>
+        <li>Appoggia il telefono a 2 o 3 metri da te.</li>
+        <li>Controlla che si vedano testa e piedi, di fronte o di lato.</li>
+        <li>Resta fermo in piedi finché senti «Inizia pure».</li>
+      </ol>
+      <p class="nota">Il video resta sul tuo dispositivo.</p>
+    </section>
+  </main>
 
-  <div class="tuffo" aria-hidden="true">
-    <span class="parola">SQUAT</span>
-    <div class="acqua"><span class="parola">SQUAT</span></div>
-  </div>
-
-  <section class="vasca">
-    <p class="intro">Scendi sotto il pelo dell'acqua. Io conto e ti correggo a voce.</p>
-    <div class="lancio">
-      <button id="btnAvvia" class="primario">Inizia</button>
-      <p id="errore" role="alert" hidden></p>
+  <main id="v-progressi" class="vista" hidden>
+    <h1>Progressi</h1>
+    <p id="vuoto" class="nota">Qui trovi i tuoi allenamenti. Fai il primo per iniziare.</p>
+    <div id="dati">
+      <dl class="scheda totali">
+        <div><dt>Squat</dt><dd id="totN"></dd></div>
+        <div><dt>Perfetti</dt><dd id="totP"></dd></div>
+        <div><dt>Giorni</dt><dd id="totG"></dd></div>
+      </dl>
+      <section id="sezErrori" class="scheda"><h2>Da migliorare</h2><ul id="errori"></ul></section>
+      <section class="scheda">
+        <div class="riga"><h2>Allenamenti</h2><button id="btnCsv" class="testuale">Scarica CSV</button></div>
+        <ul id="giorni"></ul>
+      </section>
     </div>
-  </section>
+  </main>
 
-  <div class="fondale">
-    <section>
-      <h2>Chi ti allena</h2>
-      <fieldset id="voci">
-        <legend class="nascosto">Voce del coach</legend>
-        <label><input type="radio" name="voce" value="sara"><span>Sara</span></label>
-        <label><input type="radio" name="voce" value="nicola"><span>Nicola</span></label>
-        <label><input type="radio" name="voce" value="dispositivo"><span>Voce del dispositivo</span></label>
-      </fieldset>
-      <p class="nota">Tocca un nome per ascoltarlo.</p>
-      <p id="avvisoCasa" class="nota forte" role="status" hidden></p>
-    </section>
+  <main id="v-voce" class="vista" hidden>
+    <h1>Voce</h1>
+    <fieldset id="voci" class="scheda">
+      <legend class="nascosto">Voce del coach</legend>
+      <label><input type="radio" name="voce" value="serena"><span><b>Serena</b><small>Voce femminile</small></span></label>
+      <label><input type="radio" name="voce" value="giovanni"><span><b>Giovanni</b><small>Voce maschile</small></span></label>
+      <label><input type="radio" name="voce" value="dispositivo"><span><b>Dispositivo</b><small>La voce del tuo telefono o computer</small></span></label>
+    </fieldset>
+    <p class="nota">Tocca una voce per ascoltarla.</p>
+    <p id="avvisoCasa" class="nota forte" role="status" hidden></p>
+    <button id="btnInstalla" class="secondario" hidden>Installa l'app</button>
+    <p id="iosInstalla" class="nota" hidden>Per installare l'app su iPhone: Condividi, poi «Aggiungi alla schermata Home».</p>
+  </main>
 
-    <section>
-      <h2>Prima di iniziare</h2>
-      <ul class="consigli">
-        <li>Appoggia il telefono a 2 o 3 metri: devono vedersi testa e piedi.</li>
-        <li>Mettiti di fronte o di lato e resta fermo in piedi finché senti «Inizia pure».</li>
-        <li>Il video resta sul tuo dispositivo.</li>
-        <li id="iosInstalla" hidden>Per installare l'app su iPhone: Condividi, poi «Aggiungi alla schermata Home».</li>
-      </ul>
-    </section>
-
-    <section id="storico" hidden>
-      <div class="riga"><h2>Allenamenti</h2><button id="btnCsv" class="testuale">Scarica CSV</button></div>
-      <p class="legenda"><i class="ok"></i>perfetta <i></i>da correggere. Più è lunga la barra, più sei sceso.</p>
-      <ol id="giorni"></ol>
-    </section>
-  </div>
-</main>
+  <nav class="barra vetro" aria-label="Sezioni">
+    <button data-vista="allenati" aria-current="page"><svg><use href="#i-allenati"/></svg>Allenati</button>
+    <button data-vista="progressi"><svg><use href="#i-progressi"/></svg>Progressi</button>
+    <button data-vista="voce"><svg><use href="#i-voce"/></svg>Voce</button>
+  </nav>
+</div>
 
 <main id="allenamento" hidden>
-  <div id="scena">
-    <video id="video" playsinline muted></video>
-    <canvas id="canvas"></canvas>
-    <p id="avvisoVoce" role="status" hidden></p>
-  </div>
-  <div id="pannello" data-tono="lavoro">
-    <div id="conta"><b id="numero">0</b></div>
-    <p id="stato" aria-live="polite"></p>
-    <div class="fondo" id="serie"></div>
-    <nav>
-      <button id="btnCalib">Ricalibra</button>
-      <button id="btnVoce" aria-pressed="true">Voce attiva</button>
-      <button id="btnFine" class="fine">Termina</button>
-    </nav>
-  </div>
+  <video id="video" playsinline muted></video>
+  <canvas id="canvas"></canvas>
+  <div id="numero" class="vetro" role="status" aria-label="Ripetizioni">0</div>
+  <p id="avvisoVoce" role="status" hidden></p>
+  <p id="stato" class="vetro" aria-live="polite"></p>
+  <nav class="barra vetro" aria-label="Comandi allenamento">
+    <button id="btnCalib"><svg><use href="#i-ricalibra"/></svg>Ricalibra</button>
+    <button id="btnVoce" aria-pressed="true"><svg><use href="#i-voce"/></svg><span>Voce</span></button>
+    <button id="btnFine"><svg><use href="#i-fine"/></svg>Termina</button>
+  </nav>
 </main>
 
 <dialog id="riepilogo" aria-labelledby="rTitolo">
   <h2 id="rTitolo"></h2>
-  <div class="fondo" id="rSerie"></div>
   <p id="rTesto"></p>
+  <ul id="rErrori"></ul>
   <form method="dialog"><button class="primario">Chiudi</button></form>
 </dialog>
 

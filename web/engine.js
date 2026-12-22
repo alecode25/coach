@@ -89,7 +89,6 @@ export class SquatEngine {
     this.repCount = 0;
     this.ultimoRisultato = "";
     this.profilo = false;
-    this.sottoLinea = false;
     this.lato = 0; // lato piu visibile, usato di profilo
     this.ultimoT = null;
     this.filtri = new Map();
@@ -171,8 +170,6 @@ export class SquatEngine {
     for (const i of [0, 1]) {
       if (Math.min(vis[TALLONE[i]], vis[PUNTA[i]]) > vmin) piedi[i] = p2[PUNTA[i]][1] - p2[TALLONE[i]][1];
     }
-
-    this.sottoLinea = this._profondo(hipKnee, ginocchio); // profondita' raggiunta in questo istante
 
     if (this.state === "CALIBRATING") {
       this._calibra(t, ginocchio, p3, p2, piedi, valgo);

@@ -1,6 +1,6 @@
-// Voce del coach. Di norma usa clip registrate (Sara o Nicola), uguali su ogni dispositivo;
+// Voce del coach. Di norma usa clip registrate (Serena o Giovanni), uguali su ogni dispositivo;
 // se non si possono usare passa alla sintesi vocale del dispositivo, e come ultima risorsa a un bip.
-export const VOCI = ["sara", "nicola", "dispositivo"];
+export const VOCI = ["serena", "giovanni", "dispositivo"];
 
 const leggi = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
 const scrivi = (k, v) => { try { localStorage.setItem(k, v); } catch { /* memoria non disponibile */ } };
@@ -8,7 +8,7 @@ const scrivi = (k, v) => { try { localStorage.setItem(k, v); } catch { /* memori
 const synth = window.speechSynthesis;
 const scartate = new Set(); // voci del dispositivo che non sono partite
 let attiva = leggi("squat_voce") !== "off";
-let scelta = VOCI.includes(leggi("squat_voce_nome")) ? leggi("squat_voce_nome") : "sara";
+let scelta = VOCI.includes(leggi("squat_voce_nome")) ? leggi("squat_voce_nome") : "serena";
 let audio = null;
 let avvisa = () => {};
 let turno = 0; // ogni frase nuova annulla le precedenti ancora in attesa
@@ -122,7 +122,7 @@ function sintetizza(testo) {
     if (voce && vociItaliane().length) { attesa = setTimeout(() => sintetizza(testo), 120); return; }
     scartate.clear();
     bip();
-    avvisa("La voce del dispositivo non parte. Scegli Sara o Nicola.");
+    avvisa("La voce del dispositivo non parte. Scegli Serena o Giovanni.");
   };
   u.onstart = () => { clearTimeout(guardia); if (corrente === u) avvisa(""); };
   u.onend = () => clearTimeout(guardia);

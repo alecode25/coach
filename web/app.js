@@ -1,6 +1,6 @@
 import { SquatEngine } from "./engine.js";
 import { parla, zitto, sblocca, preparaVoce, accendiVoce, voceAttiva, scegliVoce, voceScelta, suAvviso } from "./voce.js";
-import { animaTitolo, schiaccia } from "./acqua.js";
+import { attivaVetro } from "./vetro.js";
 
 const CDN = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21";
 const MODELLO = "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task";
@@ -25,42 +25,74 @@ function salva(riga) {
   log.push(riga);
   serie.push(riga);
   try { localStorage.setItem(CHIAVE, JSON.stringify(log)); } catch { /* memoria piena */ }
-  disegnaSerie($("serie"), serie, 30);
 }
 
-// Una barra per ripetizione: 170 gradi = quasi in piedi, 60 = in fondo
-function disegnaSerie(el, reps, max) {
-  el.replaceChildren(...reps.slice(-max).map((r) => {
-    const i = document.createElement("i");
-    if (pulita(r)) i.className = "ok";
-    i.style.setProperty("--giu", Math.min(1, Math.max(0.12, (170 - r.min_knee_angle) / 110)).toFixed(2));
-    i.title = `Ginocchio a ${Math.round(r.min_knee_angle)}°, ${r.esito.toLowerCase().replace("squat ", "")}`;
-    return i;
-  }));
-  el.setAttribute("role", "img");
-  el.setAttribute("aria-label", `${reps.filter(pulita).length} ripetizioni perfette su ${reps.length}`);
+const el = (nome, testo = "", classe = "") => {
+  const e = document.createElement(nome);
+  e.textContent = testo;
+  if (classe) e.className = classe;
+  return e;
+};
+const giornoDi = (data) => data.toLocaleDateString("sv-SE"); // AAAA-MM-GG, ora locale
+const percento = (reps) => `${Math.round((100 * reps.filter(pulita).length) / reps.length)}%`;
+const maiuscola = (t) => t[0].toUpperCase() + t.slice(1);
+
+/** Errori ordinati dal piu' frequente: [["Poco profondo", 3], ...] */
+function contaErrori(reps) {
+  const n = {};
+  for (const r of reps) {
+    if (!pulita(r)) for (const e of r.esito.split(" + ")) n[e] = (n[e] || 0) + 1;
+  }
+  return Object.entries(n).sort((a, b) => b[1] - a[1]).map(([e, q]) => [maiuscola(e.toLowerCase()), q]);
 }
 
-function disegnaStorico() {
+function disegnaCasa() {
   const giorni = new Map();
   for (const r of log) {
-    const g = new Date(r.timestamp * 1000).toLocaleDateString("it-IT", { weekday: "long", day: "numeric", month: "long" });
+    const g = giornoDi(new Date(r.timestamp * 1000));
     if (!giorni.has(g)) giorni.set(g, []);
     giorni.get(g).push(r);
   }
-  $("storico").hidden = !log.length;
-  $("giorni").replaceChildren(...[...giorni].reverse().slice(0, 7).map(([giorno, reps]) => {
-    const li = document.createElement("li"), riga = document.createElement("div"), barre = document.createElement("div");
-    const nome = document.createElement("strong"), nota = document.createElement("small"), n = document.createElement("b");
-    nome.textContent = giorno[0].toUpperCase() + giorno.slice(1);
-    const buone = reps.filter(pulita).length;
-    nota.textContent = buone === reps.length ? "Tutti perfetti" : `${buone} su ${reps.length} perfetti`;
-    n.textContent = reps.length;
-    riga.className = "riga";
-    barre.className = "fondo";
-    riga.append(nome, n);
-    disegnaSerie(barre, reps, 60);
-    li.append(riga, nota, barre);
+
+  // Oggi e ultimi 7 giorni
+  const oggi = giorni.get(giornoDi(new Date())) ?? [];
+  $("oggiN").textContent = oggi.length;
+  $("oggiP").hidden = !oggi.length;
+  if (oggi.length) $("oggiPerc").textContent = percento(oggi);
+  const ultimi = Array.from({ length: 7 }, (_, i) => {
+    const d = new Date();
+    d.setDate(d.getDate() - 6 + i);
+    return { d, n: giorni.get(giornoDi(d))?.length ?? 0 };
+  });
+  const massimo = Math.max(1, ...ultimi.map((x) => x.n));
+  $("settimana").replaceChildren(...ultimi.map(({ d, n }, i) => {
+    const c = el("div", "", `${n ? "" : "zero"} ${i === 6 ? "oggi" : ""}`.trim()), barra = el("i");
+    barra.style.setProperty("--v", n / massimo);
+    c.append(el("span", n || ""), barra, el("span", d.toLocaleDateString("it-IT", { weekday: "short" })));
+    return c;
+  }));
+  $("settimana").setAttribute("aria-label", "Squat degli ultimi 7 giorni: " +
+    ultimi.map(({ d, n }) => `${d.toLocaleDateString("it-IT", { weekday: "long" })} ${n}`).join(", "));
+
+  // Progressi
+  $("vuoto").hidden = log.length > 0;
+  $("dati").hidden = !log.length;
+  if (!log.length) return;
+  $("totN").textContent = log.length;
+  $("totP").textContent = percento(log);
+  $("totG").textContent = giorni.size;
+  const errori = contaErrori(log);
+  $("sezErrori").hidden = !errori.length;
+  $("errori").replaceChildren(...errori.map(([nome, n]) => {
+    const li = el("li"), barra = el("i");
+    barra.style.setProperty("--v", n / errori[0][1]);
+    li.append(el("span", nome), el("span", n), barra);
+    return li;
+  }));
+  $("giorni").replaceChildren(...[...giorni].reverse().slice(0, 14).map(([g, reps]) => {
+    const li = el("li"), data = new Date(`${g}T12:00`);
+    li.append(el("strong", maiuscola(data.toLocaleDateString("it-IT", { weekday: "long", day: "numeric", month: "long" }))),
+      el("small", `${percento(reps)} perfetti`), el("b", reps.length));
     return li;
   }));
 }
@@ -76,39 +108,24 @@ function scaricaCsv() {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
-// ---------- Scheletro e pelo dell'acqua ----------
+// ---------- Scheletro ----------
 const PUNTI = [11, 12, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32];
 const LINEE = [[11, 12], [11, 23], [12, 24], [23, 24], [23, 25], [25, 27], [27, 29], [27, 31], [29, 31],
   [24, 26], [26, 28], [28, 30], [28, 32], [30, 32]];
-let pelo = null; // altezza della linea nell'immagine (0-1), smussata
-
-function disegna(lm, conLinea, t) {
+function disegna(lm) {
   const w = canvas.width, h = canvas.height, s = Math.max(w, h) / 1280;
   ctx.clearRect(0, 0, w, h);
-  if (!lm) { pelo = null; return; }
-
-  // L'acqua arriva alle ginocchia: le anche devono scendere fin li'
-  if (conLinea) {
-    const y = (lm[25].y + lm[26].y) / 2;
-    pelo = pelo === null ? y : pelo + (y - pelo) * 0.15;
-    const giu = motore.sottoLinea, ampiezza = (giu ? 9 : 4) * s;
-    ctx.beginPath();
-    for (let i = 0; i <= 40; i++) ctx.lineTo((i / 40) * w, pelo * h + ampiezza * Math.sin(i * 0.55 + t * 2.5));
-    ctx.strokeStyle = "#4fdbe3"; ctx.lineWidth = (giu ? 10 : 5) * s; ctx.stroke();
-    ctx.lineTo(w, h); ctx.lineTo(0, h); ctx.closePath();
-    ctx.fillStyle = giu ? "rgb(79 219 227 / .6)" : "rgb(79 219 227 / .22)"; ctx.fill();
-  }
-
+  if (!lm) return;
   const ok = (i) => (lm[i].visibility ?? 0) > 0.5;
-  ctx.strokeStyle = "#e9fbfb"; ctx.lineWidth = 8 * s; ctx.lineCap = "round";
+  ctx.strokeStyle = "rgb(255 255 255 / .85)"; ctx.lineWidth = 4 * s; ctx.lineCap = "round";
   for (const [a, b] of LINEE) {
     if (ok(a) && ok(b)) {
       ctx.beginPath(); ctx.moveTo(lm[a].x * w, lm[a].y * h); ctx.lineTo(lm[b].x * w, lm[b].y * h); ctx.stroke();
     }
   }
-  ctx.fillStyle = "#070b0c"; ctx.lineWidth = 5 * s;
+  ctx.fillStyle = "#3ddbe4";
   for (const i of PUNTI) {
-    if (ok(i)) { ctx.beginPath(); ctx.arc(lm[i].x * w, lm[i].y * h, 9 * s, 0, 7); ctx.fill(); ctx.stroke(); }
+    if (ok(i)) { ctx.beginPath(); ctx.arc(lm[i].x * w, lm[i].y * h, 6.5 * s, 0, 7); ctx.fill(); }
   }
 }
 
@@ -166,12 +183,12 @@ async function avvia() {
     return;
   } finally {
     btn.disabled = false;
-    btn.textContent = "Inizia";
+    btn.textContent = "Inizia allenamento";
   }
   serie = [];
-  pelo = null;
   motore = new SquatEngine({ parla, salva });
-  disegnaSerie($("serie"), serie, 30);
+  $("stato").textContent = "";
+  $("numero").textContent = 0;
   $("casa").hidden = true;
   $("allenamento").hidden = false;
   attivo = true;
@@ -187,21 +204,27 @@ function termina() {
   blocco = null;
   $("allenamento").hidden = true;
   $("casa").hidden = false;
-  disegnaStorico();
+  disegnaCasa();
   if (!serie.length) return;
   parla("Ottimo lavoro!", ["fine"]);
 
-  const buone = serie.filter(pulita).length;
-  const errori = {};
-  for (const r of serie) if (!pulita(r)) for (const e of r.esito.split(" + ")) errori[e] = (errori[e] || 0) + 1;
-  const peggiore = Object.entries(errori).sort((a, b) => b[1] - a[1])[0];
   $("rTitolo").textContent = `${serie.length} squat`;
-  $("rTesto").textContent = peggiore
-    ? `${buone} su ${serie.length} perfetti. Da correggere: ${peggiore[0].toLowerCase()} (${peggiore[1]} ${peggiore[1] === 1 ? "volta" : "volte"}).`
-    : "Tutti perfetti.";
-  disegnaSerie($("rSerie"), serie, 60);
+  $("rTesto").textContent = serie.every(pulita) ? "Tutti perfetti." : `${percento(serie)} perfetti`;
+  $("rErrori").replaceChildren(...contaErrori(serie).map(([nome, n]) => {
+    const li = el("li");
+    li.append(el("span", nome), el("b", n));
+    return li;
+  }));
   $("riepilogo").showModal();
 }
+
+/** Video a tutto schermo; intero solo se riempire lo schermo taglierebbe via troppa immagine. */
+function adatta() {
+  if (!video.videoWidth) return;
+  const a = video.videoWidth / video.videoHeight, b = innerWidth / innerHeight;
+  $("allenamento").classList.toggle("intera", Math.min(a / b, b / a) < 0.6);
+}
+addEventListener("resize", adatta);
 
 let ultimoVideoT = -1;
 function ciclo() {
@@ -212,43 +235,48 @@ function ciclo() {
   if (canvas.width !== video.videoWidth || canvas.height !== video.videoHeight) { // anche se si ruota il telefono
     canvas.width = video.videoWidth;
     canvas.height = video.videoHeight;
+    adatta();
   }
 
   const adesso = performance.now();
   const ris = pose.detectForVideo(video, adesso);
-  let testo = "Inquadra tutto il corpo", tono = "avviso", giu = 0;
+  let testo = "Inquadra tutto il corpo", tono = "avviso";
   const lm2d = ris.landmarks[0], lm3d = ris.worldLandmarks[0];
   // Almeno una caviglia visibile, altrimenti le misure non hanno senso
   const valida = lm2d && lm3d && Math.max(lm2d[27].visibility, lm2d[28].visibility) >= 0.45;
   if (valida) {
-    const angolo = motore.update(adesso / 1000, lm3d, lm2d, video.videoWidth / video.videoHeight);
-    testo = MESSAGGI[motore.feedbackText] ?? frase(motore.feedbackText);
-    tono = motore.feedbackTono;
-    giu = Math.min(1, Math.max(0, (165 - angolo) / 90));
+    motore.update(adesso / 1000, lm3d, lm2d, video.videoWidth / video.videoHeight);
+    if (motore.state === "DISCESA" || motore.state === "RISALITA") { // durante il movimento resta l'ultimo giudizio
+      testo = ultimo.testo;
+      tono = ultimo.tono;
+    } else {
+      testo = MESSAGGI[motore.feedbackText] ?? frase(motore.feedbackText);
+      tono = motore.feedbackTono;
+      ultimo = { testo, tono };
+    }
   }
-  disegna(lm2d, valida && motore.state !== "CALIBRATING", adesso / 1000);
+  disegna(lm2d);
   if ($("stato").textContent !== testo) $("stato").textContent = testo;
-  $("pannello").dataset.tono = tono;
+  $("stato").dataset.tono = tono;
   $("numero").textContent = motore.repCount;
-  schiaccia($("numero"), giu);
 }
 
+let ultimo = { testo: "", tono: "lavoro" };
 const MESSAGGI = {
   "RESTA FERMO IN PIEDI (Calibrazione...)": "Resta fermo in piedi",
   "CALIBRATO! Inizia lo Squat": "Inizia pure",
   "VISTA CAMBIATA: resta fermo un secondo": "Ti sei girato, resta fermo",
   "Movimento troppo piccolo: non contato": "Troppo corto, non contato",
-  "DISCESA...": "Scendi",
-  "SPINTA...": "Spingi",
 };
 function frase(t) {
   const x = t.replace(/^REP \d+: (SQUAT )?/, "").replaceAll(" + ", ", ").toLowerCase();
-  return x[0].toUpperCase() + x.slice(1);
+  return maiuscola(x);
 }
 
 // ---------- Comandi ----------
 function etichettaVoce() {
-  $("btnVoce").textContent = voceAttiva() ? "Voce attiva" : "Voce spenta";
+  $("btnVoce").querySelector("span").textContent = voceAttiva() ? "Voce" : "Muto";
+  $("btnVoce").querySelector("use").setAttribute("href", voceAttiva() ? "#i-voce" : "#i-muto");
   $("btnVoce").setAttribute("aria-pressed", voceAttiva());
 }
 $("btnAvvia").onclick = avvia;
@@ -272,6 +300,17 @@ for (const radio of document.querySelectorAll('input[name="voce"]')) {
     parla("Ciao! Alleniamoci insieme.", ["prova"]);
   };
 }
+const schede = [...document.querySelectorAll("[data-vista]")];
+for (const b of schede) {
+  b.onclick = () => {
+    for (const x of schede) {
+      const qui = x === b;
+      $(`v-${x.dataset.vista}`).hidden = !qui;
+      if (qui) x.setAttribute("aria-current", "page"); else x.removeAttribute("aria-current");
+    }
+    scrollTo(0, 0);
+  };
+}
 document.addEventListener("visibilitychange", () => {
   if (attivo && document.visibilityState === "visible") tieniAcceso();
 });
@@ -290,5 +329,5 @@ $("iosInstalla").hidden = !iOS || navigator.standalone === true;
 navigator.serviceWorker?.register("sw.js").catch(console.error);
 
 etichettaVoce();
-disegnaStorico();
-animaTitolo(document.querySelector(".tuffo"));
+disegnaCasa();
+attivaVetro();
