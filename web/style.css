@@ -40,7 +40,15 @@ ul, ol { list-style: none; padding: 0; }
   font-size: 13px; line-height: 1.2; font-weight: 700; transition: background .2s, color .2s, transform .12s;
 }
 .barra button:active { transform: scale(.94); }
-.barra [aria-current="page"] { background: rgb(255 255 255 / .13); color: var(--acqua); }
+.barra [aria-current="page"] { color: var(--acqua); }
+/* Selettore: scorre sotto le schede; --i e' la posizione, anche a meta' strada mentre lo si trascina */
+.selettore {
+  position: absolute; left: 5px; top: 5px; bottom: 5px; width: calc((100% - 10px) / 3); border-radius: 29px; translate: calc(var(--i, 0) * 100%) 0;
+  background: rgb(255 255 255 / .13); box-shadow: inset 0 1px 0 rgb(255 255 255 / .2), inset 0 0 10px rgb(255 255 255 / .06);
+  transition: translate .5s cubic-bezier(.3, 1.35, .45, 1), background .2s, scale .25s;
+}
+.selettore ~ button { position: relative; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
+.preso .selettore { transition-duration: .09s, .2s, .25s; transition-timing-function: linear; background: rgb(255 255 255 / .2); scale: 1.06 1.12; }
 
 /* ---------- Schermate ---------- */
 .vista {
@@ -157,24 +165,31 @@ video, canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-
   #avviso { top: calc(50% - 40px); width: min(560px, calc(100vw - 2 * var(--bordo) - 240px)); padding: 18px 24px; grid-template-columns: auto 1fr; align-items: center; text-align: left; font-size: 28px; border-radius: 32px; }
   #avviso svg { width: 60px; height: 60px; }
 }
-/* Esito della ripetizione. Si animano i vetri e non il contenitore: con un genitore trasparente la sfocatura sparisce */
-#esito { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 18px; pointer-events: none; --tinta: 22 163 74; }
-#esito[data-esito="male"] { --tinta: 220 38 38; }
-#allenamento #esito .vetro { position: relative; background: rgb(var(--tinta) / .8); color: #fff; }
-.tondo { width: min(200px, 30vh); aspect-ratio: 1; border-radius: 999px; animation: esito var(--dura) both; }
-#allenamento #esito .tondo { box-shadow: 0 10px 50px rgb(var(--tinta) / .55), inset 0 0 22px rgb(255 255 255 / .22); }
-.tondo::after { content: ""; position: absolute; inset: 0; border-radius: inherit; border: 5px solid rgb(var(--tinta)); opacity: 0; animation: onda .7s .12s ease-out; }
-.tondo svg { display: block; width: 100%; height: 100%; stroke-width: 11; }
-.tondo path { stroke-dasharray: 1.02; animation: traccia .3s .16s cubic-bezier(.6, 0, .3, 1) backwards; }
-.tondo .ics + .ics { animation-delay: .34s; animation-duration: .22s; }
+/* Esito della ripetizione: vetro neutro, il colore sta solo nel segno. Si anima il vetro e non il contenitore:
+   con un genitore trasparente la sfocatura sparisce */
+#esito { position: absolute; inset: 0; display: grid; place-content: center; pointer-events: none; --segno: #30d158; }
+#esito[data-esito="male"] { --segno: #ff453a; }
+#allenamento #esito .riquadro {
+  position: relative; min-width: 196px; min-height: 196px; max-width: calc(100vw - 2 * var(--bordo)); padding: 32px 30px; border-radius: 48px;
+  display: grid; place-content: center; justify-items: center; gap: 20px; color: #fff; background: rgb(5 10 11 / .62); animation: esito var(--dura) both;
+}
+#esito svg { width: 124px; height: 124px; overflow: visible; stroke: var(--segno); stroke-width: 13; }
+#esito path { stroke-dasharray: 1.02; animation: traccia .32s .16s cubic-bezier(.6, 0, .3, 1) backwards; }
+#esito .ics + .ics { animation-delay: .36s; animation-duration: .24s; }
 #esito[data-esito="bene"] .ics, #esito[data-esito="male"] .spunta { display: none; }
-#esito[data-esito="male"] svg { animation: scossa .4s .5s ease-in-out; }
-#esito p { padding: 12px 26px 13px; border-radius: 28px; font-size: clamp(28px, 8vw, 38px); line-height: 1.1; font-weight: 800; letter-spacing: -.02em; animation: esito var(--dura) .08s both; }
-@media (max-height: 520px) { #esito { bottom: 84px; gap: 12px; } #esito p { font-size: 28px; } } /* in orizzontale: sopra la barra */
-@keyframes esito { 0% { opacity: 0; scale: .4; } 14% { opacity: 1; scale: 1.1; } 24%, 84% { opacity: 1; scale: 1; } 100% { opacity: 0; scale: .9; } }
+#esito[data-esito="bene"] svg { animation: balzo .36s .42s ease-out; }
+#esito[data-esito="male"] svg { animation: scossa .4s .54s ease-in-out; }
+#esito p { font-size: clamp(27px, 7.6vw, 36px); line-height: 1.1; font-weight: 800; letter-spacing: -.02em; text-align: center; }
+@media (max-height: 520px) { /* in orizzontale: sopra la barra */
+  #esito { bottom: 84px; }
+  #allenamento #esito .riquadro { min-width: 150px; min-height: 150px; padding: 20px 26px; gap: 12px; border-radius: 40px; }
+  #esito svg { width: 92px; height: 92px; }
+  #esito p { font-size: 27px; }
+}
+@keyframes esito { 0% { opacity: 0; scale: .5; } 14% { opacity: 1; scale: 1.06; } 24%, 86% { opacity: 1; scale: 1; } 100% { opacity: 0; scale: .92; } }
 @keyframes traccia { from { stroke-dashoffset: 1.02; } }
-@keyframes onda { from { opacity: .9; scale: 1; } to { opacity: 0; scale: 1.7; } }
-@keyframes scossa { 20%, 60% { translate: -5% 0; } 40%, 80% { translate: 5% 0; } }
+@keyframes balzo { 45% { scale: 1.14; } }
+@keyframes scossa { 20%, 60% { translate: -6% 0; } 40%, 80% { translate: 6% 0; } }
 
 #recupero {
   left: 50%; top: 50%; translate: -50% -50%; width: min(340px, calc(100vw - 2 * var(--bordo))); padding: 24px 24px 22px; border-radius: 40px;

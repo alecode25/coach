@@ -494,16 +494,45 @@ for (const radio of document.querySelectorAll('input[name="voce"]')) {
   };
 }
 const schede = [...document.querySelectorAll("[data-vista]")];
-for (const b of schede) {
-  b.onclick = () => {
-    for (const x of schede) {
-      const qui = x === b;
-      $(`v-${x.dataset.vista}`).hidden = !qui;
-      if (qui) x.setAttribute("aria-current", "page"); else x.removeAttribute("aria-current");
-    }
-    scrollTo(0, 0);
-  };
+const barra = document.querySelector("#casa .barra"), selettore = barra.querySelector(".selettore");
+const calmo = matchMedia("(prefers-reduced-motion: reduce)");
+let scheda = 0;
+function evidenzia(i) {
+  schede.forEach((b, j) => { if (j === i) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current"); });
 }
+function vai(i) {
+  const passi = Math.abs(i - scheda);
+  barra.style.setProperty("--i", i);
+  evidenzia(i);
+  if (!passi) return;
+  scheda = i;
+  for (const [j, b] of schede.entries()) $(`v-${b.dataset.vista}`).hidden = j !== i;
+  scrollTo(0, 0);
+  // Mentre corre si allunga, come una goccia
+  if (!calmo.matches) selettore.animate({ scale: ["1 1", `${1 + 0.14 * passi} .9`, "1 1"] }, { duration: 420, easing: "ease-out" });
+}
+schede.forEach((b, i) => { b.onclick = () => vai(i); });
+
+// Il selettore si puo' anche trascinare: segue il dito e si aggancia alla scheda piu' vicina
+let presa = null; // { x, i } dal tocco al rilascio; i resta null finche' non ci si muove davvero
+barra.onpointerdown = (e) => { if (e.isPrimary && e.button === 0) presa = { x: e.clientX, i: null }; };
+barra.onpointermove = (e) => {
+  if (!presa || (presa.i === null && Math.abs(e.clientX - presa.x) < 8)) return;
+  if (presa.i === null) { barra.setPointerCapture(e.pointerId); barra.classList.add("preso"); }
+  const r = barra.getBoundingClientRect(), n = schede.length;
+  presa.i = Math.min(n - 1, Math.max(0, ((e.clientX - r.left - 5) / (r.width - 10)) * n - 0.5));
+  barra.style.setProperty("--i", presa.i);
+  evidenzia(Math.round(presa.i));
+};
+function lascia(e) {
+  if (!presa) return;
+  const { i } = presa;
+  presa = null;
+  barra.classList.remove("preso");
+  if (i !== null) vai(e.type === "pointerup" ? Math.round(i) : scheda);
+}
+barra.onpointerup = barra.onpointercancel = lascia;
+
 document.addEventListener("visibilitychange", () => {
   if (attivo && document.visibilityState === "visible") tieniAcceso();
 });

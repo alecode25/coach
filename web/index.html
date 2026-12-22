@@ -106,6 +106,7 @@
   </main>
 
   <nav class="barra vetro" aria-label="Sezioni">
+    <i class="selettore" aria-hidden="true"></i>
     <button data-vista="allenati" aria-current="page"><svg><use href="#i-allenati"/></svg>Allenati</button>
     <button data-vista="progressi"><svg><use href="#i-progressi"/></svg>Progressi</button>
     <button data-vista="voce"><svg><use href="#i-voce"/></svg>Voce</button>
@@ -120,11 +121,13 @@
   <p id="stato" class="vetro" aria-live="polite"></p>
   <div role="status"><p id="avviso" class="vetro" hidden><svg aria-hidden="true"><use href="#i-piedi"/></svg><span></span></p></div>
   <div id="esito" aria-hidden="true" hidden>
-    <div class="tondo vetro"><svg viewBox="0 0 100 100">
-      <path class="spunta" pathLength="1" d="M27 52l16 17 31-36"/>
-      <path class="ics" pathLength="1" d="M31 31l38 38"/><path class="ics" pathLength="1" d="M69 31L31 69"/>
-    </svg></div>
-    <p class="vetro"></p>
+    <div class="riquadro vetro">
+      <svg viewBox="0 0 100 100">
+        <path class="spunta" pathLength="1" d="M14 53l25 26 47-56"/>
+        <path class="ics" pathLength="1" d="M20 20l60 60"/><path class="ics" pathLength="1" d="M80 20L20 80"/>
+      </svg>
+      <p></p>
+    </div>
   </div>
   <section id="recupero" class="vetro" aria-label="Recupero" hidden>
     <h2>Recupero</h2>
