@@ -1,6 +1,6 @@
 import { SquatEngine } from "./engine.js";
-import { parla, zitto, sblocca, cambiaVoce, voceAttiva, suAvviso } from "./voce.js";
-import { anima } from "./figura.js";
+import { parla, zitto, sblocca, preparaVoce, accendiVoce, voceAttiva, scegliVoce, voceScelta, suAvviso } from "./voce.js";
+import { animaTitolo, schiaccia } from "./acqua.js";
 
 const CDN = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21";
 const MODELLO = "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task";
@@ -25,15 +25,20 @@ function salva(riga) {
   log.push(riga);
   serie.push(riga);
   try { localStorage.setItem(CHIAVE, JSON.stringify(log)); } catch { /* memoria piena */ }
-  disegnaDischi($("dischi"), 30);
+  disegnaSerie($("serie"), serie, 30);
 }
 
-function disegnaDischi(el, max) {
-  el.replaceChildren(...serie.slice(-max).map((r) => {
+// Una barra per ripetizione: 170 gradi = quasi in piedi, 60 = in fondo
+function disegnaSerie(el, reps, max) {
+  el.replaceChildren(...reps.slice(-max).map((r) => {
     const i = document.createElement("i");
     if (pulita(r)) i.className = "ok";
+    i.style.setProperty("--giu", Math.min(1, Math.max(0.12, (170 - r.min_knee_angle) / 110)).toFixed(2));
+    i.title = `Ginocchio a ${Math.round(r.min_knee_angle)}°, ${r.esito.toLowerCase().replace("squat ", "")}`;
     return i;
   }));
+  el.setAttribute("role", "img");
+  el.setAttribute("aria-label", `${reps.filter(pulita).length} ripetizioni perfette su ${reps.length}`);
 }
 
 function disegnaStorico() {
@@ -45,12 +50,17 @@ function disegnaStorico() {
   }
   $("storico").hidden = !log.length;
   $("giorni").replaceChildren(...[...giorni].reverse().slice(0, 7).map(([giorno, reps]) => {
-    const li = document.createElement("li");
+    const li = document.createElement("li"), riga = document.createElement("div"), barre = document.createElement("div");
     const nome = document.createElement("strong"), nota = document.createElement("small"), n = document.createElement("b");
     nome.textContent = giorno[0].toUpperCase() + giorno.slice(1);
-    nota.textContent = `${reps.filter(pulita).length} su ${reps.length} perfetti`;
+    const buone = reps.filter(pulita).length;
+    nota.textContent = buone === reps.length ? "Tutti perfetti" : `${buone} su ${reps.length} perfetti`;
     n.textContent = reps.length;
-    li.append(nome, nota, n);
+    riga.className = "riga";
+    barre.className = "fondo";
+    riga.append(nome, n);
+    disegnaSerie(barre, reps, 60);
+    li.append(riga, nota, barre);
     return li;
   }));
 }
@@ -66,24 +76,39 @@ function scaricaCsv() {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
-// ---------- Scheletro ----------
+// ---------- Scheletro e pelo dell'acqua ----------
 const PUNTI = [11, 12, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32];
 const LINEE = [[11, 12], [11, 23], [12, 24], [23, 24], [23, 25], [25, 27], [27, 29], [27, 31], [29, 31],
   [24, 26], [26, 28], [28, 30], [28, 32], [30, 32]];
-function disegna(lm) {
+let pelo = null; // altezza della linea nell'immagine (0-1), smussata
+
+function disegna(lm, conLinea, t) {
   const w = canvas.width, h = canvas.height, s = Math.max(w, h) / 1280;
   ctx.clearRect(0, 0, w, h);
-  if (!lm) return;
+  if (!lm) { pelo = null; return; }
+
+  // L'acqua arriva alle ginocchia: le anche devono scendere fin li'
+  if (conLinea) {
+    const y = (lm[25].y + lm[26].y) / 2;
+    pelo = pelo === null ? y : pelo + (y - pelo) * 0.15;
+    const giu = motore.sottoLinea, ampiezza = (giu ? 9 : 4) * s;
+    ctx.beginPath();
+    for (let i = 0; i <= 40; i++) ctx.lineTo((i / 40) * w, pelo * h + ampiezza * Math.sin(i * 0.55 + t * 2.5));
+    ctx.strokeStyle = "#4fdbe3"; ctx.lineWidth = (giu ? 10 : 5) * s; ctx.stroke();
+    ctx.lineTo(w, h); ctx.lineTo(0, h); ctx.closePath();
+    ctx.fillStyle = giu ? "rgb(79 219 227 / .6)" : "rgb(79 219 227 / .22)"; ctx.fill();
+  }
+
   const ok = (i) => (lm[i].visibility ?? 0) > 0.5;
-  ctx.strokeStyle = "#fff"; ctx.lineWidth = 7 * s; ctx.lineCap = "round";
+  ctx.strokeStyle = "#e9fbfb"; ctx.lineWidth = 8 * s; ctx.lineCap = "round";
   for (const [a, b] of LINEE) {
     if (ok(a) && ok(b)) {
       ctx.beginPath(); ctx.moveTo(lm[a].x * w, lm[a].y * h); ctx.lineTo(lm[b].x * w, lm[b].y * h); ctx.stroke();
     }
   }
-  ctx.fillStyle = "#f6b80c";
+  ctx.fillStyle = "#070b0c"; ctx.lineWidth = 5 * s;
   for (const i of PUNTI) {
-    if (ok(i)) { ctx.beginPath(); ctx.arc(lm[i].x * w, lm[i].y * h, 9 * s, 0, 7); ctx.fill(); }
+    if (ok(i)) { ctx.beginPath(); ctx.arc(lm[i].x * w, lm[i].y * h, 9 * s, 0, 7); ctx.fill(); ctx.stroke(); }
   }
 }
 
@@ -123,17 +148,17 @@ function spegniCamera() {
 async function avvia() {
   const btn = $("btnAvvia");
   btn.disabled = true;
-  btn.textContent = pose ? "Accendo la fotocamera…" : "Carico il coach…";
+  btn.textContent = pose ? "Un attimo…" : "Carico…";
   $("errore").hidden = true;
   // Prima di ogni attesa: su iPhone la voce si sblocca solo dentro il tocco
   sblocca();
-  parla("Mettiti in posizione");
+  parla("Mettiti in posizione", ["posizione"]);
   try {
     video.srcObject = await navigator.mediaDevices.getUserMedia({
       video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false,
     });
     await video.play();
-    await caricaModello();
+    await Promise.all([caricaModello(), preparaVoce()]);
   } catch (e) {
     console.error(e);
     spegniCamera();
@@ -141,11 +166,12 @@ async function avvia() {
     return;
   } finally {
     btn.disabled = false;
-    btn.textContent = "Inizia allenamento";
+    btn.textContent = "Inizia";
   }
   serie = [];
+  pelo = null;
   motore = new SquatEngine({ parla, salva });
-  disegnaDischi($("dischi"), 30);
+  disegnaSerie($("serie"), serie, 30);
   $("casa").hidden = true;
   $("allenamento").hidden = false;
   attivo = true;
@@ -163,6 +189,7 @@ function termina() {
   $("casa").hidden = false;
   disegnaStorico();
   if (!serie.length) return;
+  parla("Ottimo lavoro!", ["fine"]);
 
   const buone = serie.filter(pulita).length;
   const errori = {};
@@ -172,7 +199,7 @@ function termina() {
   $("rTesto").textContent = peggiore
     ? `${buone} su ${serie.length} perfetti. Da correggere: ${peggiore[0].toLowerCase()} (${peggiore[1]} ${peggiore[1] === 1 ? "volta" : "volte"}).`
     : "Tutti perfetti.";
-  disegnaDischi($("rDischi"), 24);
+  disegnaSerie($("rSerie"), serie, 60);
   $("riepilogo").showModal();
 }
 
@@ -189,21 +216,34 @@ function ciclo() {
 
   const adesso = performance.now();
   const ris = pose.detectForVideo(video, adesso);
-  let testo = "Inquadra tutto il corpo", colore = "#a84a00", info = "";
+  let testo = "Inquadra tutto il corpo", tono = "avviso", giu = 0;
   const lm2d = ris.landmarks[0], lm3d = ris.worldLandmarks[0];
-  disegna(lm2d);
   // Almeno una caviglia visibile, altrimenti le misure non hanno senso
-  if (lm2d && lm3d && Math.max(lm2d[27].visibility, lm2d[28].visibility) >= 0.45) {
+  const valida = lm2d && lm3d && Math.max(lm2d[27].visibility, lm2d[28].visibility) >= 0.45;
+  if (valida) {
     const angolo = motore.update(adesso / 1000, lm3d, lm2d, video.videoWidth / video.videoHeight);
-    const t = motore.feedbackText.replace(/^REP \d+: /, "").toLowerCase();
-    testo = t[0].toUpperCase() + t.slice(1);
-    colore = motore.feedbackColor;
-    info = `Ginocchio ${Math.round(angolo)}°, ${motore.profilo ? "di profilo" : "di fronte"}`;
+    testo = MESSAGGI[motore.feedbackText] ?? frase(motore.feedbackText);
+    tono = motore.feedbackTono;
+    giu = Math.min(1, Math.max(0, (165 - angolo) / 90));
   }
+  disegna(lm2d, valida && motore.state !== "CALIBRATING", adesso / 1000);
   if ($("stato").textContent !== testo) $("stato").textContent = testo;
-  $("pannello").style.setProperty("--stato", colore);
-  $("info").textContent = info;
+  $("pannello").dataset.tono = tono;
   $("numero").textContent = motore.repCount;
+  schiaccia($("numero"), giu);
+}
+
+const MESSAGGI = {
+  "RESTA FERMO IN PIEDI (Calibrazione...)": "Resta fermo in piedi",
+  "CALIBRATO! Inizia lo Squat": "Inizia pure",
+  "VISTA CAMBIATA: resta fermo un secondo": "Ti sei girato, resta fermo",
+  "Movimento troppo piccolo: non contato": "Troppo corto, non contato",
+  "DISCESA...": "Scendi",
+  "SPINTA...": "Spingi",
+};
+function frase(t) {
+  const x = t.replace(/^REP \d+: (SQUAT )?/, "").replaceAll(" + ", ", ").toLowerCase();
+  return x[0].toUpperCase() + x.slice(1);
 }
 
 // ---------- Comandi ----------
@@ -217,14 +257,21 @@ $("btnCalib").onclick = () => motore.resetCalibration();
 $("btnCsv").onclick = scaricaCsv;
 $("btnVoce").onclick = () => {
   sblocca();
-  if (cambiaVoce()) parla("Voce attiva");
+  accendiVoce(!voceAttiva());
+  parla("Eccomi, ci sono!", ["attiva"]);
   etichettaVoce();
 };
-$("btnProva").onclick = () => {
-  sblocca();
-  if (!voceAttiva()) { cambiaVoce(); etichettaVoce(); }
-  parla("Ciao, sono il tuo coach. Scendi di più!");
-};
+// click e non change: ritoccando la voce gia' scelta la si riascolta
+for (const radio of document.querySelectorAll('input[name="voce"]')) {
+  radio.checked = radio.value === voceScelta();
+  radio.onclick = () => {
+    sblocca();
+    scegliVoce(radio.value);
+    accendiVoce(true);
+    etichettaVoce();
+    parla("Ciao! Alleniamoci insieme.", ["prova"]);
+  };
+}
 document.addEventListener("visibilitychange", () => {
   if (attivo && document.visibilityState === "visible") tieniAcceso();
 });
@@ -244,4 +291,4 @@ navigator.serviceWorker?.register("sw.js").catch(console.error);
 
 etichettaVoce();
 disegnaStorico();
-anima($("figura"));
+animaTitolo(document.querySelector(".tuffo"));

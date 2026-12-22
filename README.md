@@ -12,7 +12,8 @@ allenamento, funziona anche offline. Vercel la pubblica a ogni push. In locale:
 python -m http.server 8000 -d web    # poi apri http://localhost:8000
 ```
 
-La fotocamera richiede `https` oppure `localhost`. La voce è quella italiana del dispositivo.
+La fotocamera richiede `https` oppure `localhost`. Le voci Sara e Nicola sono clip generate con Kokoro-82M
+(Apache 2.0) da `strumenti/genera_voci.py`; in alternativa si usa la voce del dispositivo.
 
 ## Versione desktop (Python)
 

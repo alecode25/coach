@@ -70,19 +70,26 @@ const FRASI_ERRORI = {
   "SCHIENA TROPPO INCLINATA": "Tieni il petto più alto, schiena più dritta",
 };
 
-const COLORI = {
-  calibra: "#1450b4", ok: "#0b7a3c", errore: "#c4231c",
-  avviso: "#a84a00", lavoro: "#1450b4",
+// Clip vocali corrispondenti (vedi voce.js)
+const CLIP_ERRORI = {
+  "POCO PROFONDO": "profondo",
+  "TALLONI SOLLEVATI": "talloni",
+  "GINOCCHIA IN DENTRO": "ginocchia",
+  "SCHIENA TROPPO INCLINATA": "schiena",
 };
 
+// Tono del messaggio: l'interfaccia decide i colori
+const TONI = { calibra: "calibra", ok: "ok", errore: "errore", avviso: "avviso", lavoro: "lavoro" };
+
 export class SquatEngine {
-  /** parla(testo) e salva(riga) sono callback opzionali fornite dall'app. */
+  /** parla(testo, clip) e salva(riga) sono callback opzionali fornite dall'app. */
   constructor({ parla = () => {}, salva = () => {} } = {}) {
     this.parla = parla;
     this.salva = salva;
     this.repCount = 0;
     this.ultimoRisultato = "";
     this.profilo = false;
+    this.sottoLinea = false;
     this.lato = 0; // lato piu visibile, usato di profilo
     this.ultimoT = null;
     this.filtri = new Map();
@@ -96,7 +103,7 @@ export class SquatEngine {
     this.piccoRiposo = 0; // angolo massimo da quando e' in attesa
     this.cambioVistaDa = null;
     this.feedbackText = testo;
-    this.feedbackColor = COLORI.calibra;
+    this.feedbackTono = TONI.calibra;
   }
 
   _filtra(chiave, t, valore, beta) {
@@ -165,6 +172,8 @@ export class SquatEngine {
       if (Math.min(vis[TALLONE[i]], vis[PUNTA[i]]) > vmin) piedi[i] = p2[PUNTA[i]][1] - p2[TALLONE[i]][1];
     }
 
+    this.sottoLinea = this._profondo(hipKnee, ginocchio); // profondita' raggiunta in questo istante
+
     if (this.state === "CALIBRATING") {
       this._calibra(t, ginocchio, p3, p2, piedi, valgo);
       return ginocchio;
@@ -209,8 +218,8 @@ export class SquatEngine {
     };
     this.state = "IDLE";
     this.feedbackText = "CALIBRATO! Inizia lo Squat";
-    this.feedbackColor = COLORI.ok;
-    this.parla("Calibrato, inizia");
+    this.feedbackTono = TONI.ok;
+    this.parla("Ci siamo, inizia pure", ["via"]);
   }
 
   _vistaCambiata(t, ginocchio) {
@@ -304,7 +313,7 @@ export class SquatEngine {
     this.maxTorsoLeanExcess = 0;
     this.ultimi = { tallone: [], valgo: [], schiena: [] };
     this.feedbackText = "DISCESA...";
-    this.feedbackColor = COLORI.lavoro;
+    this.feedbackTono = TONI.lavoro;
   }
 
   _stabile(nome, valore, n = 3) {
@@ -338,30 +347,35 @@ export class SquatEngine {
     // Movimenti minimi o troppo rapidi non sono ripetizioni
     if (t - this.inizioRep < 0.6 || this.minKneeAngle > this.baseline.ginocchio - 40) {
       this.feedbackText = "Movimento troppo piccolo: non contato";
-      this.feedbackColor = COLORI.avviso;
-      this.parla("Movimento troppo piccolo");
+      this.feedbackTono = TONI.avviso;
+      this.parla("Troppo corto, non lo conto", ["piccolo"]);
       return;
     }
     this.repCount += 1;
     this._valutaRep();
   }
 
-  _valutaRep() {
-    const errori = [];
+  _profondo(hipKnee, ginocchio) {
     // Di profilo piu' permissivo: un ginocchio a circa 90-100 gradi e' gia una buona profondita'
     const [diffMax, angoloMax] = this.profilo ? [0.07, 100] : [0.04, 85];
-    if (this.bottomHipKneeDiff > diffMax && this.minKneeAngle > angoloMax) errori.push("POCO PROFONDO");
+    return hipKnee <= diffMax || ginocchio <= angoloMax;
+  }
+
+  _valutaRep() {
+    const errori = [];
+    if (!this._profondo(this.bottomHipKneeDiff, this.minKneeAngle)) errori.push("POCO PROFONDO");
     // Di profilo il piede non e' misurabile in modo affidabile: controllo solo di fronte
     if (!this.profilo && this.maxHeelLift > SOGLIA_TALLONE_M) errori.push("TALLONI SOLLEVATI");
     if (this.minKneeAnkleRatio < SOGLIA_VALGO) errori.push("GINOCCHIA IN DENTRO");
     if (this.maxTorsoLeanExcess > SOGLIA_SCHIENA_DEG) errori.push("SCHIENA TROPPO INCLINATA");
 
     const esito = errori.length ? errori.join(" + ") : "SQUAT PERFETTO";
-    this.feedbackColor = errori.length ? COLORI.errore : COLORI.ok;
+    this.feedbackTono = errori.length ? TONI.errore : TONI.ok;
     this.feedbackText = `REP ${this.repCount}: ${esito}`;
     this.ultimoRisultato = this.feedbackText;
 
-    this.parla(`${this.repCount}, ${errori.length ? errori.map((e) => FRASI_ERRORI[e]).join(". ") : "perfetto"}`);
+    this.parla(`${this.repCount}, ${errori.length ? errori.map((e) => FRASI_ERRORI[e]).join(". ") : "perfetto"}`,
+      [`n${this.repCount}`, ...(errori.length ? errori.map((e) => CLIP_ERRORI[e]) : [`perfetto${1 + (this.repCount % 3)}`])]);
 
     this.salva({
       timestamp: Math.round(Date.now() / 10) / 100,
