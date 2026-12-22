@@ -60,6 +60,7 @@ const CAVIGLIA = [27, 28], TALLONE = [29, 30], PUNTA = [31, 32];
 export const INDICI = [SPALLA, ANCA, GINOCCHIO, CAVIGLIA, TALLONE, PUNTA].flat();
 
 const SOGLIA_TALLONE_M = 0.045;
+const ANGOLO_PROFONDO = 110; // gradi al ginocchio nel punto piu' basso
 const SOGLIA_VALGO = 0.82;
 const SOGLIA_SCHIENA_DEG = 8.0;
 
@@ -353,9 +354,8 @@ export class SquatEngine {
   }
 
   _profondo(hipKnee, ginocchio) {
-    // Di profilo piu' permissivo: un ginocchio a circa 90-100 gradi e' gia una buona profondita'
-    const [diffMax, angoloMax] = this.profilo ? [0.07, 100] : [0.04, 85];
-    return hipKnee <= diffMax || ginocchio <= angoloMax;
+    // Basta un mezzo squat: non si chiede di portare le cosce parallele a terra
+    return ginocchio <= ANGOLO_PROFONDO || hipKnee <= 0.07;
   }
 
   _valutaRep() {

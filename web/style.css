@@ -121,13 +121,18 @@ video, canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-
 #stato[data-tono="ok"] { background: rgb(6 122 132 / .72); }
 #stato[data-tono="errore"] { background: rgb(190 38 26 / .74); }
 #avviso {
-  /* sopra la barra: compare solo quando piedi o persona mancano, quindi non copre niente di utile */
-  left: 50%; bottom: calc(var(--sotto) + 80px); width: max-content; max-width: min(360px, calc(100vw - 2 * var(--bordo)));
-  padding: 13px 22px 13px 16px; border-radius: 28px; display: flex; align-items: center; gap: 13px;
-  font-size: 19px; line-height: 1.25; font-weight: 700; text-wrap: balance; translate: -50% 0; animation: arriva .35s cubic-bezier(.2, .8, .2, 1);
+  /* al centro e grande: si deve leggere da 2 o 3 metri. */
+  left: 50%; top: 50%; translate: -50% -50%; width: min(480px, calc(100vw - 2 * var(--bordo)));
+  padding: 30px 24px 32px; border-radius: 40px; display: grid; justify-items: center; gap: 18px; text-align: center;
+  font-size: clamp(30px, 8.6vw, 42px); line-height: 1.12; font-weight: 800; letter-spacing: -.02em; text-wrap: balance; color: #fff;
+  background: rgb(5 10 11 / .62); animation: arriva .35s cubic-bezier(.2, .8, .2, 1);
 }
-#avviso svg { flex: none; width: 34px; height: 34px; stroke-width: 1.7; color: var(--acqua); }
-@keyframes arriva { from { opacity: 0; translate: -50% 14px; } }
+#avviso svg { width: 84px; height: 84px; stroke-width: 1.6; color: var(--acqua); }
+@media (max-height: 520px) { /* telefono in orizzontale: icona accanto al testo, sopra la barra */
+  #avviso { top: calc(50% - 40px); width: min(560px, calc(100vw - 2 * var(--bordo) - 240px)); padding: 18px 24px; grid-template-columns: auto 1fr; align-items: center; text-align: left; font-size: 28px; border-radius: 32px; }
+  #avviso svg { width: 60px; height: 60px; }
+}
+@keyframes arriva { from { opacity: 0; scale: .92; } }
 #btnVoce[aria-pressed="false"] { color: #c3cdcf; }
 #avvisoVoce { position: absolute; top: calc(118px + env(safe-area-inset-top)); left: var(--bordo); right: var(--bordo); width: fit-content; padding: 10px 14px; border-radius: 16px; background: var(--scheda); font-size: 15px; }
 

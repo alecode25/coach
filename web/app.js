@@ -248,7 +248,7 @@ const AVVISI = {
   piedi: "Posizionati in modo che si vedano i piedi",
   persona: "Non ti vedo bene. Mettiti in piedi, con i piedi visibili",
 };
-/** Riquadro sopra la barra; la fotocamera continua a cercare e lo toglie da sola. */
+/** Riquadro al centro; la fotocamera continua a cercare e lo toglie da sola. */
 function mostraAvviso(tipo) {
   const a = $("avviso");
   a.hidden = !tipo;
