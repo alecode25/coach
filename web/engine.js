@@ -71,8 +71,8 @@ const FRASI_ERRORI = {
 };
 
 const COLORI = {
-  calibra: "#0090c8", ok: "#00b400", errore: "#dc0000",
-  avviso: "#ff8c00", lavoro: "#0082c8",
+  calibra: "#1450b4", ok: "#0b7a3c", errore: "#c4231c",
+  avviso: "#a84a00", lavoro: "#1450b4",
 };
 
 export class SquatEngine {
@@ -93,6 +93,7 @@ export class SquatEngine {
     this.state = "CALIBRATING"; // CALIBRATING -> IDLE -> DISCESA -> RISALITA
     this.calibBuffer = [];
     this.baseline = null;
+    this.piccoRiposo = 0; // angolo massimo da quando e' in attesa
     this.cambioVistaDa = null;
     this.feedbackText = testo;
     this.feedbackColor = COLORI.calibra;
@@ -132,6 +133,7 @@ export class SquatEngine {
         this._chiudiRep(t); // si e' girato/uscito a rep finita: valuta comunque
       } else if (this.state === "DISCESA" || this.state === "RISALITA") {
         this.state = "IDLE";
+        this.piccoRiposo = 0;
       }
     }
     this.ultimoT = t;
@@ -208,6 +210,7 @@ export class SquatEngine {
     this.state = "IDLE";
     this.feedbackText = "CALIBRATO! Inizia lo Squat";
     this.feedbackColor = COLORI.ok;
+    this.parla("Calibrato, inizia");
   }
 
   _vistaCambiata(t, ginocchio) {
@@ -230,7 +233,9 @@ export class SquatEngine {
     const sogliaInizio = inPiedi - 20;
 
     if (this.state === "IDLE") {
-      if (ginocchio < sogliaInizio) {
+      // Serve anche una vera discesa: chi sta ancora finendo di risalire non inizia una nuova rep
+      this.piccoRiposo = Math.max(this.piccoRiposo, ginocchio);
+      if (ginocchio < sogliaInizio && ginocchio < this.piccoRiposo - 10) {
         this._iniziaRep(t, ginocchio);
       } else {
         if (ginocchio > inPiedi - 8) { // da fermo, segue piccoli riassestamenti
@@ -257,6 +262,7 @@ export class SquatEngine {
         this.state = "RISALITA";
         this.picco = ginocchio;
         this.tProgresso = t;
+        this.angoloProgresso = ginocchio;
         this.tRisalita = t;
         this.feedbackText = "SPINTA...";
       }
@@ -264,7 +270,10 @@ export class SquatEngine {
     }
 
     // RISALITA: la rep finisce al 75% della risalita, o se ti fermi, senza aspettare le gambe tese
-    if (ginocchio > this.picco + 2) this.tProgresso = t; // sta ancora salendo
+    if (ginocchio > this.angoloProgresso + 2) { // sta ancora salendo, anche se lentamente
+      this.tProgresso = t;
+      this.angoloProgresso = ginocchio;
+    }
     this.picco = Math.max(this.picco, ginocchio);
     const sogliaFine = Math.max(Math.min(inPiedi - 15, this.minKneeAngle + 0.75 * escursione), sogliaInizio + 3);
     const fermo = t - this.tProgresso > 0.7 && this._risalitaAvanzata();
@@ -325,6 +334,7 @@ export class SquatEngine {
 
   _chiudiRep(t) {
     this.state = "IDLE";
+    this.piccoRiposo = 0;
     // Movimenti minimi o troppo rapidi non sono ripetizioni
     if (t - this.inizioRep < 0.6 || this.minKneeAngle > this.baseline.ginocchio - 40) {
       this.feedbackText = "Movimento troppo piccolo: non contato";
@@ -351,7 +361,7 @@ export class SquatEngine {
     this.feedbackText = `REP ${this.repCount}: ${esito}`;
     this.ultimoRisultato = this.feedbackText;
 
-    this.parla(errori.length ? errori.map((e) => FRASI_ERRORI[e]).join(". ") : "Perfetto");
+    this.parla(`${this.repCount}, ${errori.length ? errori.map((e) => FRASI_ERRORI[e]).join(". ") : "perfetto"}`);
 
     this.salva({
       timestamp: Math.round(Date.now() / 10) / 100,

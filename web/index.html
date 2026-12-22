@@ -4,53 +4,78 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Squat Coach</title>
-<style>
-  * { box-sizing: border-box; }
-  html, body { margin: 0; height: 100%; background: #111; color: #fff;
-    font-family: -apple-system, system-ui, sans-serif; }
-  #app { position: relative; height: 100%; display: flex; flex-direction: column; }
-  #stato { padding: 14px 16px; font-size: clamp(16px, 4.5vw, 26px); font-weight: 700;
-    background: #0090c8; transition: background .2s; min-height: 56px; }
-  #scena { position: relative; flex: 1; min-height: 0; display: flex; justify-content: center; background: #000; }
-  video, canvas { position: absolute; height: 100%; max-width: 100%; object-fit: contain;
-    transform: scaleX(-1); /* effetto specchio, solo visivo */ }
-  #info { position: absolute; left: 10px; top: 10px; font-size: 14px; color: #0ff;
-    text-shadow: 0 0 4px #000; pointer-events: none; }
-  #ultimo { padding: 10px 16px; font-size: clamp(14px, 3.6vw, 18px); min-height: 40px; background: #1b1b1b; }
-  #barra { display: flex; gap: 8px; padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); background: #1b1b1b; flex-wrap: wrap; }
-  button { flex: 1; min-width: 110px; padding: 12px; font-size: 16px; border: 0; border-radius: 10px;
-    background: #2d6cdf; color: #fff; font-weight: 600; }
-  button.sec { background: #3a3a3a; }
-  button:disabled { opacity: .4; }
-  #avvio { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 14px;
-    align-items: center; justify-content: center; text-align: center; padding: 24px; background: rgba(0,0,0,.85); z-index: 5; }
-  #avvio h1 { margin: 0; font-size: 28px; }
-  #avvio p { margin: 0; max-width: 460px; color: #ccc; line-height: 1.4; }
-  #avvio button { flex: none; width: 240px; font-size: 18px; }
-</style>
+<meta name="description" content="Conta gli squat con la fotocamera e corregge la tecnica a voce.">
+<meta name="theme-color" content="#f6b80c">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<meta name="apple-mobile-web-app-title" content="Squat Coach">
+<link rel="stylesheet" href="style.css">
 </head>
 <body>
-<div id="app">
-  <div id="stato">Premi Avvia per iniziare</div>
+
+<main id="casa">
+  <section class="apertura">
+    <svg id="figura" viewBox="10 -20 300 375" role="img" aria-label="Persona che esegue uno squat con bilanciere">
+      <line x1="10" y1="344" x2="310" y2="344" class="pedana"/>
+      <polyline id="gamba" class="corpo"/>
+      <polyline points="138,334 184,334" class="corpo piede"/>
+      <polyline id="busto" class="corpo"/>
+      <circle id="testa" r="21"/>
+      <g id="disco"><circle r="46" class="gomma"/><circle r="31" class="solco"/><circle r="9" class="foro"/></g>
+    </svg>
+    <h1>Squat<br>Coach</h1>
+  </section>
+
+  <section class="comandi">
+    <p class="intro">Conta le ripetizioni con la fotocamera e ti corregge a voce, mentre ti alleni.</p>
+    <button id="btnAvvia" class="primario">Inizia allenamento</button>
+    <p id="errore" role="alert" hidden></p>
+    <div class="coppia">
+      <button id="btnProva" class="secondario">Prova la voce</button>
+      <button id="btnInstalla" class="secondario" hidden>Installa l'app</button>
+    </div>
+    <p id="avvisoCasa" class="avviso" role="status" hidden></p>
+    <ul class="consigli">
+      <li>Appoggia il telefono a 2 o 3 metri: devono vedersi testa e piedi.</li>
+      <li>Mettiti di fronte o di lato, fermo in piedi, finché senti «Calibrato».</li>
+      <li>Il video resta sul tuo dispositivo.</li>
+    </ul>
+    <p id="iosInstalla" class="avviso" hidden>Per installarla su iPhone: Condividi, poi «Aggiungi alla schermata Home».</p>
+  </section>
+
+  <section id="storico" hidden>
+    <header><h2>I tuoi allenamenti</h2><button id="btnCsv" class="testuale">Scarica CSV</button></header>
+    <ol id="giorni"></ol>
+  </section>
+</main>
+
+<main id="allenamento" hidden>
   <div id="scena">
     <video id="video" playsinline muted></video>
     <canvas id="canvas"></canvas>
-    <div id="info"></div>
-    <div id="avvio">
-      <h1>Squat Coach</h1>
-      <p>Appoggia il telefono o il computer in modo che si veda tutto il corpo, dalla testa ai piedi,
-         di fronte o di lato. Resta fermo in piedi per un secondo per calibrare, poi inizia gli squat.</p>
-      <p>Il video resta sul tuo dispositivo e non viene inviato da nessuna parte.</p>
-      <button id="btnAvvia">Avvia</button>
-    </div>
+    <span id="info"></span>
+    <p id="avvisoVoce" class="avviso" role="status" hidden></p>
   </div>
-  <div id="ultimo"></div>
-  <div id="barra">
-    <button id="btnCalib" class="sec" disabled>Ricalibra</button>
-    <button id="btnVoce" class="sec" disabled>Voce: on</button>
-    <button id="btnCsv" class="sec" disabled>Scarica dati</button>
+  <div id="pannello">
+    <div id="conta"><b id="numero">0</b><span>rip.</span></div>
+    <p id="stato" aria-live="polite">Carico…</p>
+    <div class="bilanciere" id="dischi" aria-hidden="true"></div>
+    <nav>
+      <button id="btnCalib">Ricalibra</button>
+      <button id="btnVoce" aria-pressed="true">Voce attiva</button>
+      <button id="btnFine" class="fine">Termina</button>
+    </nav>
   </div>
-</div>
+</main>
+
+<dialog id="riepilogo">
+  <h2 id="rTitolo"></h2>
+  <div class="bilanciere" id="rDischi" aria-hidden="true"></div>
+  <p id="rTesto"></p>
+  <form method="dialog"><button class="primario">Chiudi</button></form>
+</dialog>
+
 <script type="module" src="app.js"></script>
 </body>
 </html>

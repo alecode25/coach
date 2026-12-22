@@ -3,7 +3,18 @@
 Coach per lo squat con webcam: riconosce la posa con MediaPipe, conta le ripetizioni,
 valuta l'esecuzione (profondità, ginocchia, schiena, talloni) e dà un feedback vocale.
 
-## Uso
+## Webapp
+
+Cartella `web/`: gira tutta nel browser, si installa su telefono e computer (PWA) e, dopo il primo
+allenamento, funziona anche offline. Vercel la pubblica a ogni push. In locale:
+
+```
+python -m http.server 8000 -d web    # poi apri http://localhost:8000
+```
+
+La fotocamera richiede `https` oppure `localhost`. La voce è quella italiana del dispositivo.
+
+## Versione desktop (Python)
 
 ```
 python -m venv .venv && source .venv/bin/activate
