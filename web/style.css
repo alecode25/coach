@@ -120,6 +120,14 @@ video, canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-
 #stato:empty { display: none; }
 #stato[data-tono="ok"] { background: rgb(6 122 132 / .72); }
 #stato[data-tono="errore"] { background: rgb(190 38 26 / .74); }
+#avviso {
+  /* sopra la barra: compare solo quando piedi o persona mancano, quindi non copre niente di utile */
+  left: 50%; bottom: calc(var(--sotto) + 80px); width: max-content; max-width: min(360px, calc(100vw - 2 * var(--bordo)));
+  padding: 13px 22px 13px 16px; border-radius: 28px; display: flex; align-items: center; gap: 13px;
+  font-size: 19px; line-height: 1.25; font-weight: 700; text-wrap: balance; translate: -50% 0; animation: arriva .35s cubic-bezier(.2, .8, .2, 1);
+}
+#avviso svg { flex: none; width: 34px; height: 34px; stroke-width: 1.7; color: var(--acqua); }
+@keyframes arriva { from { opacity: 0; translate: -50% 14px; } }
 #btnVoce[aria-pressed="false"] { color: #c3cdcf; }
 #avvisoVoce { position: absolute; top: calc(118px + env(safe-area-inset-top)); left: var(--bordo); right: var(--bordo); width: fit-content; padding: 10px 14px; border-radius: 16px; background: var(--scheda); font-size: 15px; }
 
@@ -144,5 +152,5 @@ dialog h2 { font-size: 40px; font-weight: 800; letter-spacing: -.02em; }
   #numero { height: 112px; min-width: 112px; font-size: 74px; border-radius: 38px; }
   #stato { font-size: 26px; }
 }
-@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 @media (prefers-reduced-transparency: reduce) { .vetro { background: var(--scheda) !important; } }

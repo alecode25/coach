@@ -1,9 +1,8 @@
 import { SquatEngine } from "./engine.js";
 import { parla, zitto, sblocca, preparaVoce, accendiVoce, voceAttiva, scegliVoce, voceScelta, suAvviso } from "./voce.js";
 import { attivaVetro } from "./vetro.js";
-
-const CDN = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21";
-const MODELLO = "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task";
+import { Guardiano } from "./persona.js";
+import { caricaPosa, caricaOggetti, anticipa, suProgresso, istante, nero } from "./modelli.js";
 
 const $ = (id) => document.getElementById(id);
 const video = $("video"), canvas = $("canvas"), ctx = canvas.getContext("2d");
@@ -130,21 +129,8 @@ function disegna(lm) {
 }
 
 // ---------- Avvio e fine ----------
-let pose = null, motore = null, attivo = false, blocco = null;
-
-async function caricaModello() {
-  if (pose) return;
-  const { PoseLandmarker, FilesetResolver } = await import(`${CDN}/vision_bundle.mjs`);
-  const fileset = await FilesetResolver.forVisionTasks(`${CDN}/wasm`);
-  const crea = (delegate) => PoseLandmarker.createFromOptions(fileset, {
-    baseOptions: { modelAssetPath: MODELLO, delegate },
-    runningMode: "VIDEO",
-    numPoses: 1,
-    minPoseDetectionConfidence: 0.6,
-    minTrackingConfidence: 0.6,
-  });
-  pose = await crea("GPU").catch(() => crea("CPU"));
-}
+let pose = null, oggetti = null, motore = null, attivo = false, blocco = null;
+const guardiano = new Guardiano();
 
 function spiega(e) {
   if (!navigator.mediaDevices) return "La fotocamera funziona solo da un indirizzo https.";
@@ -165,17 +151,19 @@ function spegniCamera() {
 async function avvia() {
   const btn = $("btnAvvia");
   btn.disabled = true;
-  btn.textContent = pose ? "Un attimo…" : "Carico…";
+  btn.textContent = "Un attimo…";
   $("errore").hidden = true;
   // Prima di ogni attesa: su iPhone la voce si sblocca solo dentro il tocco
   sblocca();
   parla("Mettiti in posizione", ["posizione"]);
+  preparaVoce();
+  const modello = caricaPosa(); // insieme alla fotocamera, non dopo
+  modello.catch(() => {}); // gestito in preparaModello
   try {
     video.srcObject = await navigator.mediaDevices.getUserMedia({
       video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false,
     });
     await video.play();
-    await Promise.all([caricaModello(), preparaVoce()]);
   } catch (e) {
     console.error(e);
     spegniCamera();
@@ -187,12 +175,37 @@ async function avvia() {
   }
   serie = [];
   motore = new SquatEngine({ parla, salva });
-  $("stato").textContent = "";
+  guardiano.azzera();
+  sospesi.length = 0;
+  ultimo = { testo: "", tono: "lavoro" };
+  ultimoVideoT = -1;
+  disegna(null);
+  stato("", "lavoro");
+  mostraAvviso(null);
   $("numero").textContent = 0;
   $("casa").hidden = true;
   $("allenamento").hidden = false;
+  adatta();
   attivo = true;
   tieniAcceso();
+  // Ci si puo' gia' inquadrare mentre il modello finisce di arrivare
+  const mio = motore;
+  try {
+    if (!pose) suProgresso((p) => { if (attivo && motore === mio) stato(p < 100 ? `Preparo il coach ${p}%` : "Preparo il coach", "calibra"); });
+    pose = await modello;
+  } catch (e) {
+    console.error(e);
+    if (!attivo || motore !== mio) return;
+    termina();
+    mostraTesto($("errore"), spiega(e));
+    return;
+  } finally {
+    suProgresso(() => {});
+  }
+  if (!attivo || motore !== mio) return; // terminato nell'attesa
+  if (!oggetti) {
+    caricaOggetti().then((o) => { oggetti = o; }, (e) => { console.error(e); oggetti = "assente"; });
+  }
   requestAnimationFrame(ciclo);
 }
 
@@ -226,7 +239,46 @@ function adatta() {
 }
 addEventListener("resize", adatta);
 
+function stato(testo, tono) {
+  if ($("stato").textContent !== testo) $("stato").textContent = testo;
+  $("stato").dataset.tono = tono;
+}
+
+const AVVISI = {
+  piedi: "Posizionati in modo che si vedano i piedi",
+  persona: "Non ti vedo bene. Mettiti in piedi, con i piedi visibili",
+};
+/** Riquadro sopra la barra; la fotocamera continua a cercare e lo toglie da sola. */
+function mostraAvviso(tipo) {
+  const a = $("avviso");
+  a.hidden = !tipo;
+  if (!tipo || a.dataset.tipo === tipo) return;
+  a.dataset.tipo = tipo;
+  a.querySelector("span").textContent = AVVISI[tipo];
+  a.querySelector("use").setAttribute("href", `#i-${tipo}`);
+}
+
+/** Chiede al rilevatore se la posa e' una persona; se sta seguendo altro, sposta la ricerca. */
+function verifica(t, lm) {
+  const w = video.videoWidth, h = video.videoHeight;
+  const trovati = oggetti.detectForVideo(video, istante()).detections.map(({ boundingBox: b, categories: [c] }) =>
+    ({ nome: c.categoryName, punteggio: c.score, x: b.originX / w, y: b.originY / h, w: b.width / w, h: b.height / h }));
+  if (!guardiano.controlla(t, lm, trovati)) return true;
+  // Un fotogramma nero fa dimenticare la posa sbagliata, il secondo mostra solo la persona, se c'e'
+  const tela = nero(w, h);
+  pose.detectForVideo(tela, istante());
+  const p = trovati.filter((o) => o.nome === "person").sort((a, b) => b.punteggio - a.punteggio)[0];
+  if (p) {
+    const x = Math.max(0, p.x - 0.03) * w, y = Math.max(0, p.y - 0.03) * h;
+    const l = Math.min(w - x, (p.w + 0.06) * w), a = Math.min(h - y, (p.h + 0.06) * h);
+    tela.getContext("2d").drawImage(video, x, y, l, a, x, y, l, a);
+    pose.detectForVideo(tela, istante());
+  }
+  return false;
+}
+
 let ultimoVideoT = -1;
+const sospesi = [];
 function ciclo() {
   if (!attivo) return;
   requestAnimationFrame(ciclo);
@@ -238,14 +290,21 @@ function ciclo() {
     adatta();
   }
 
-  const adesso = performance.now();
-  const ris = pose.detectForVideo(video, adesso);
-  let testo = "Inquadra tutto il corpo", tono = "avviso";
-  const lm2d = ris.landmarks[0], lm3d = ris.worldLandmarks[0];
-  // Almeno una caviglia visibile, altrimenti le misure non hanno senso
-  const valida = lm2d && lm3d && Math.max(lm2d[27].visibility, lm2d[28].visibility) >= 0.45;
+  const t = performance.now() / 1000;
+  const ris = pose.detectForVideo(video, istante());
+  let lm2d = ris.landmarks[0];
+  const lm3d = ris.worldLandmarks[0];
+  const inMovimento = motore.state === "DISCESA" || motore.state === "RISALITA";
+  if (lm2d && oggetti?.detectForVideo && guardiano.serveControllo(t, inMovimento) && !verifica(t, lm2d)) lm2d = null;
+
+  let testo = "", tono = "avviso"; // senza una persona parla l'avviso, non lo stato
+  const valida = guardiano.aggiorna(t, lm2d, Boolean(oggetti));
+  // I fotogrammi visti prima della conferma servono comunque alla calibrazione
+  if (valida || guardiano.inAttesa) sospesi.push([t, lm3d, lm2d, video.videoWidth / video.videoHeight]);
+  else sospesi.length = 0;
+  if (sospesi.length > 90) sospesi.shift();
   if (valida) {
-    motore.update(adesso / 1000, lm3d, lm2d, video.videoWidth / video.videoHeight);
+    for (const f of sospesi.splice(0)) motore.update(...f);
     if (motore.state === "DISCESA" || motore.state === "RISALITA") { // durante il movimento resta l'ultimo giudizio
       testo = ultimo.testo;
       tono = ultimo.tono;
@@ -255,9 +314,9 @@ function ciclo() {
       ultimo = { testo, tono };
     }
   }
-  disegna(lm2d);
-  if ($("stato").textContent !== testo) $("stato").textContent = testo;
-  $("stato").dataset.tono = tono;
+  mostraAvviso(guardiano.manca(t, lm2d, valida));
+  disegna(guardiano.confermata ? lm2d : null); // niente scheletro finche' non e' sicuro che sia una persona
+  stato(testo, tono);
   $("numero").textContent = motore.repCount;
 }
 
@@ -327,6 +386,7 @@ $("btnInstalla").onclick = async () => {
 const iOS = /iPhone|iPad|iPod/.test(navigator.userAgent);
 $("iosInstalla").hidden = !iOS || navigator.standalone === true;
 navigator.serviceWorker?.register("sw.js").catch(console.error);
+anticipa().catch(console.warn); // se fallisce si riprova al tocco di "Inizia allenamento"
 
 etichettaVoce();
 disegnaCasa();

@@ -1,7 +1,7 @@
 // App: prima la rete, poi la cache (gli aggiornamenti arrivano subito, offline funziona).
 // MediaPipe e modello: indirizzi con versione fissa, quindi prima la cache.
-const APP = "squat-app-v3", MODELLI = "squat-modelli-v1";
-const FILE = ["./", "style.css", "app.js", "engine.js", "voce.js", "vetro.js", "manifest.webmanifest",
+const APP = "squat-app-v4", MODELLI = "squat-modelli-v1";
+const FILE = ["./", "style.css", "app.js", "engine.js", "voce.js", "vetro.js", "persona.js", "modelli.js", "manifest.webmanifest",
   "fonts/sofia.woff2", "icons/icon-192.png",
   "voci/serena.mp3", "voci/serena.json"];
 

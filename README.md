@@ -15,6 +15,10 @@ python -m http.server 8000 -d web    # poi apri http://localhost:8000
 La fotocamera richiede `https` oppure `localhost`. In alternativa alle voci
 registrate si può usare quella del dispositivo.
 
+Prima di contare, l'app controlla che la posa sia di una persona intera e non di un animale o di un mobile:
+punti del corpo ben visibili (`web/persona.js`) e conferma del rilevatore di oggetti EfficientDet-Lite0.
+I modelli (circa 16 MB) si scaricano all'apertura della pagina, una volta sola, tranne con il risparmio dati attivo.
+
 Voci (clip generate con `strumenti/genera_voci.py`, tagliate e normalizzate nel volume):
 
 - Serena: [Piper it_IT-serena-high](https://huggingface.co/rhasspy/piper-voices/tree/main/it/it_IT/serena/high), CC BY 4.0

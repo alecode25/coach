@@ -184,10 +184,10 @@ export class SquatEngine {
   }
 
   _calibra(t, ginocchio, p3, p2, piedi, valgo) {
-    if (ginocchio <= 160) {
-      this.calibBuffer.length = 0;
-      return;
-    }
+    // Da una fotocamera vera le gambe tese misurano spesso 155-165 gradi: conta che siano ferme
+    const angoli = this.calibBuffer.map((x) => x.ginocchio).concat(ginocchio);
+    if (ginocchio <= 150 || Math.max(...angoli) - Math.min(...angoli) > 8) this.calibBuffer.length = 0;
+    if (ginocchio <= 150) return;
     const lungh = (p, a, b, i) => norm(sub(p[a[i]], p[b[i]]));
     this.calibBuffer.push({
       t, ginocchio, valgo, piedi,
