@@ -5,6 +5,9 @@ Giovanni: Kyutai Pocket TTS italiano (CC BY 4.0) pip install pocket-tts soundfil
 
     python genera_voci.py serena it_IT-serena-high.onnx ../web/voci
     python genera_voci.py giovanni italian_24l ../web/voci
+
+Con "guida" in fondo genera <voce>-guida.mp3/.json: le frasi su serie, recupero e inquadratura,
+separate per poterle rifare senza toccare numeri e correzioni.
 Modello di Serena: https://huggingface.co/rhasspy/piper-voices/tree/main/it/it_IT/serena/high
 """
 import json
@@ -39,10 +42,19 @@ FRASI = {
     "attiva": ["Eccomi, ci sono!"],
     "fine": ["Ottimo lavoro!"],
 }
+GUIDA = {
+    "nonvedo": ["Non ti vedo bene, mettiti davanti al telefono.", "Non riesco a vederti bene."],
+    "piedi": ["Fammi vedere anche i piedi.", "Devo vedere anche i tuoi piedi."],
+    "tre": ["Dai, ne mancano tre!", "Forza, ancora tre!"],
+    "recupera": ["Serie finita, adesso recupera.", "Hai finito la serie, adesso recupera."],
+    "dieci": ["Dieci secondi e si riparte.", "Tra dieci secondi si riparte."],
+    "riparti": ["Si riparte, nuova serie!", "Ripartiamo con la nuova serie!"],
+    "completo": ["Allenamento finito, ottimo lavoro!", "Hai finito l'allenamento, ottimo lavoro!"],
+}
 NUMERO = ["Siamo a {n}.", "E sono {n}.", "Siamo a quota {n}.", "Siamo arrivati a {n}."]
 SCELTE = {
     "serena": {"ginocchia": 1, "talloni": 1, "n2": 1, "n6": 1, "n8": 1, "n13": 1, "n16": 1, "n19": 1, "n34": 1},
-    "giovanni": {"profondo": 1, "talloni": 1, "ginocchia": 1, "n8": 1, "n11": 2, "n16": 1, "n20": 1},
+    "giovanni": {"profondo": 1, "talloni": 1, "ginocchia": 1, "n8": 1, "n11": 2, "n16": 1, "n20": 1, "recupera": 1},
 }
 
 
@@ -64,7 +76,7 @@ def rifila(x, sr):
     return np.tanh(x * 1.1) / 1.1
 
 
-def motore(nome, modello, voce=None):
+def motore(nome, modello):
     """Restituisce una funzione testo -> (campioni, frequenza)."""
     if nome == "serena":
         from piper import PiperVoice
@@ -77,7 +89,7 @@ def motore(nome, modello, voce=None):
         import torch
         from pocket_tts import TTSModel
         m = TTSModel.load_model(config=modello) if modello.endswith(".yaml") else TTSModel.load_model(language=modello)
-        stato = m.get_state_for_audio_prompt(voce or "giovanni")
+        stato = m.get_state_for_audio_prompt("giovanni")
 
         def parla(testo):
             torch.manual_seed(1)  # stesso risultato a ogni esecuzione
@@ -91,20 +103,22 @@ def motore(nome, modello, voce=None):
 
 def main():
     nome, modello, uscita = sys.argv[1:4]
-    clip = motore(nome, modello, *sys.argv[4:5])
+    guida = sys.argv[4:5] == ["guida"]
+    clip = motore(nome, modello)
+    base = f"{uscita}/{nome}" + ("-guida" if guida else "")
     pezzi, indice, t = [], {}, 0.0
-    for chiave, testi in frasi().items():
+    for chiave, testi in (GUIDA if guida else frasi()).items():
         x, sr = clip(testi[SCELTE[nome].get(chiave, 0)])
         pausa = np.zeros(int(0.3 * sr), dtype=np.float32)
         indice[chiave] = [round(t + len(pausa) / sr, 3), round(len(x) / sr, 3)]
         pezzi += [pausa, x]
         t += (len(pausa) + len(x)) / sr
     os.makedirs(uscita, exist_ok=True)
-    sf.write(f"{uscita}/{nome}.mp3", np.concatenate(pezzi + [pausa]), sr, format="MP3",
+    sf.write(f"{base}.mp3", np.concatenate(pezzi + [pausa]), sr, format="MP3",
              subtype="MPEG_LAYER_III", bitrate_mode="CONSTANT", compression_level=0.75)
-    with open(f"{uscita}/{nome}.json", "w", encoding="utf-8") as f:
+    with open(f"{base}.json", "w", encoding="utf-8") as f:
         json.dump(indice, f)
-    print(nome, f"{t:.0f}s", os.path.getsize(f"{uscita}/{nome}.mp3") // 1024, "KB")
+    print(nome, f"{t:.0f}s", os.path.getsize(f"{base}.mp3") // 1024, "KB")
 
 
 if __name__ == "__main__":

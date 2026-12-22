@@ -27,20 +27,24 @@ export function sblocca() {
 }
 
 // ---------- Clip registrate ----------
-const pacchetti = new Map(); // nome -> Promise<{ buffer, indice }>
+const pacchetti = new Map(); // nome -> Promise<Map<clip, { buffer, inizio, lunga }>>
 let sorgenti = [];
 
 function carica(nome) {
   if (!pacchetti.has(nome)) {
-    const file = async (est) => {
-      const r = await fetch(`voci/${nome}.${est}`);
-      if (!r.ok) throw new Error(`voci/${nome}.${est}: ${r.status}`);
+    const file = async (nomeFile) => {
+      const r = await fetch(`voci/${nomeFile}`);
+      if (!r.ok) throw new Error(`voci/${nomeFile}: ${r.status}`);
       return r;
     };
-    const p = Promise.all([
-      file("mp3").then((r) => r.arrayBuffer()).then((b) => new Promise((ok, no) => audio.decodeAudioData(b, ok, no))),
-      file("json").then((r) => r.json()),
-    ]).then(([buffer, indice]) => ({ buffer, indice }));
+    // Due raccolte per voce: ripetizioni e correzioni, poi le frasi che guidano serie e inquadratura
+    const p = Promise.all([nome, `${nome}-guida`].map(async (base) => {
+      const [buffer, indice] = await Promise.all([
+        file(`${base}.mp3`).then((r) => r.arrayBuffer()).then((b) => new Promise((ok, no) => audio.decodeAudioData(b, ok, no))),
+        file(`${base}.json`).then((r) => r.json()),
+      ]);
+      return Object.entries(indice).map(([clip, [inizio, lunga]]) => [clip, { buffer, inizio, lunga }]);
+    })).then((raccolte) => new Map(raccolte.flat()));
     p.catch(() => pacchetti.delete(nome)); // al prossimo tentativo si riprova
     pacchetti.set(nome, p);
   }
@@ -59,7 +63,7 @@ function fermaClip() {
 
 const MARGINE = 0.06; // le clip hanno silenzio attorno: assorbe il ritardo dei decoder mp3
 async function suona(clip, mio) {
-  const { buffer, indice } = await carica(scelta);
+  const raccolta = await carica(scelta);
   if (audio.state !== "running") {
     await Promise.race([audio.resume(), new Promise((r) => setTimeout(r, 500))]);
     if (audio.state !== "running") throw new Error("audio bloccato");
@@ -67,14 +71,14 @@ async function suona(clip, mio) {
   if (mio !== turno) return;
   let t = audio.currentTime + 0.02;
   for (const nome of clip) {
-    if (!indice[nome]) continue; // es. numeri oltre il 50
-    const [inizio, durata] = indice[nome];
+    if (!raccolta.has(nome)) continue; // es. numeri oltre il 50
+    const { buffer, inizio, lunga } = raccolta.get(nome);
     const s = audio.createBufferSource();
     s.buffer = buffer;
     s.connect(audio.destination);
-    s.start(t, inizio - MARGINE, durata + 2 * MARGINE);
+    s.start(t, inizio - MARGINE, lunga + 2 * MARGINE);
     sorgenti.push(s);
-    t += durata + 0.1;
+    t += lunga + 0.1;
   }
   avvisa("");
 }

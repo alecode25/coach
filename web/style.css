@@ -73,6 +73,31 @@ h2 { font-size: 20px; line-height: 1.2; font-weight: 700; }
 #settimana .zero i { background: var(--rialzo); }
 #settimana .oggi { color: var(--testo); font-weight: 800; }
 
+#obiettivo { padding: 0; }
+#obiettivo > :not(summary) { margin-inline: 20px; }
+#obiettivo summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 20px; list-style: none; cursor: pointer; border-radius: 24px; }
+#obiettivo summary::-webkit-details-marker { display: none; }
+#obiettivo summary span { display: grid; }
+#obiettivo summary b { font-size: 22px; line-height: 1.2; font-weight: 800; letter-spacing: -.01em; }
+#obiettivo summary small { color: var(--grigio); font-size: 16px; }
+#obiettivo summary svg { flex: none; color: var(--acqua); transition: rotate .2s; }
+#obiettivo[open] summary svg { rotate: 180deg; }
+#obiettivo h3 { margin-top: 16px; margin-bottom: 8px; font-size: 17px; font-weight: 700; }
+#obiettivo .nota { margin-top: 10px; margin-bottom: 18px; }
+.scelta { border: 0; padding: 4px; min-width: 0; display: grid; grid-template-columns: 1fr 1fr; border-radius: 18px; background: var(--rialzo); }
+.scelta label { position: relative; cursor: pointer; }
+.scelta input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
+.scelta span { display: grid; place-items: center; min-height: 46px; border-radius: 14px; font-weight: 700; transition: background .2s, color .2s; }
+.scelta input:checked + span { background: var(--acqua); color: var(--nero); }
+.scelta input:focus-visible + span { outline: 3px solid var(--acqua); outline-offset: 3px; }
+#obNumeri { padding-top: 8px; }
+.passo { display: grid; grid-template-columns: 1fr 46px 92px 46px; align-items: center; padding: 8px 0; }
+.passo + .passo { border-top: 1px solid var(--rialzo); }
+.passo button { width: 46px; height: 46px; border-radius: 50%; background: var(--rialzo); color: var(--acqua); font-size: 26px; line-height: 1; font-weight: 700; transition: transform .12s; }
+.passo button:active { transform: scale(.92); }
+.passo button:disabled { opacity: .35; cursor: default; }
+.passo output { text-align: center; font-size: 21px; font-weight: 800; font-variant-numeric: tabular-nums; }
+
 .prepara { padding: 14px 4px 0; }
 .prepara ol { counter-reset: n; display: grid; gap: 12px; margin: 14px 0 16px; }
 .prepara li { counter-increment: n; display: grid; grid-template-columns: 30px 1fr; }
@@ -132,6 +157,24 @@ video, canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-
   #avviso { top: calc(50% - 40px); width: min(560px, calc(100vw - 2 * var(--bordo) - 240px)); padding: 18px 24px; grid-template-columns: auto 1fr; align-items: center; text-align: left; font-size: 28px; border-radius: 32px; }
   #avviso svg { width: 60px; height: 60px; }
 }
+#recupero {
+  left: 50%; top: 50%; translate: -50% -50%; width: min(340px, calc(100vw - 2 * var(--bordo))); padding: 24px 24px 22px; border-radius: 40px;
+  display: grid; justify-items: center; gap: 14px; text-align: center; color: #fff; background: rgb(5 10 11 / .62); animation: arriva .35s cubic-bezier(.2, .8, .2, 1);
+}
+#recupero h2 { font-size: 26px; font-weight: 800; }
+#recupero p { font-size: 21px; font-weight: 700; }
+.anello { position: relative; width: min(210px, 34vh); aspect-ratio: 1; display: grid; place-items: center; }
+.anello svg { position: absolute; inset: 0; width: 100%; height: 100%; rotate: -90deg; stroke-width: 6; }
+.anello circle { stroke: rgb(255 255 255 / .16); }
+#recAnello { stroke: var(--acqua); stroke-dasharray: 1; stroke-dashoffset: calc(1 - var(--v, 1)); }
+.anello b { font-size: min(84px, 14vh); line-height: 1; font-weight: 800; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+#recupero .primario { text-shadow: none; }
+@media (max-height: 520px) { /* telefono in orizzontale: tempo a sinistra, il resto a destra */
+  #recupero { top: calc(50% - 40px); width: 420px; padding: 14px 24px; grid-template-columns: auto 1fr; gap: 4px 24px; border-radius: 32px; }
+  .anello { grid-row: 1 / 4; grid-column: 1; width: 40vh; }
+  #recupero h2, #recupero p, #recupero button { grid-column: 2; }
+  #recupero .primario { min-height: 48px; }
+}
 @keyframes arriva { from { opacity: 0; scale: .92; } }
 #btnVoce[aria-pressed="false"] { color: #c3cdcf; }
 #avvisoVoce { position: absolute; top: calc(118px + env(safe-area-inset-top)); left: var(--bordo); right: var(--bordo); width: fit-content; padding: 10px 14px; border-radius: 16px; background: var(--scheda); font-size: 15px; }
@@ -148,8 +191,8 @@ dialog h2 { font-size: 40px; font-weight: 800; letter-spacing: -.02em; }
 @media (min-width: 900px) {
   .vista { max-width: 1000px; column-gap: 40px; }
   .vista > h1 { grid-column: 1 / -1; }
-  #v-allenati { grid-template-columns: 1.2fr 1fr; grid-template-rows: auto auto auto 1fr; }
-  .scheda.oggi { grid-row: 2 / 5; }
+  #v-allenati { grid-template-columns: 1.2fr 1fr; grid-template-rows: auto auto auto auto 1fr; }
+  .scheda.oggi { grid-row: 2 / 6; align-self: start; }
   .prepara { padding-inline: 0; }
   #v-voce { max-width: 560px; }
   #dati { grid-template-columns: 1fr 1fr; align-items: start; }

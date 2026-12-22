@@ -60,7 +60,13 @@ const CAVIGLIA = [27, 28], TALLONE = [29, 30], PUNTA = [31, 32];
 export const INDICI = [SPALLA, ANCA, GINOCCHIO, CAVIGLIA, TALLONE, PUNTA].flat();
 
 const SOGLIA_TALLONE_M = 0.045;
-const ANGOLO_PROFONDO = 110; // gradi al ginocchio nel punto piu' basso
+// Quanto scendere: gradi al ginocchio, oppure altezza delle anche sopra le ginocchia (metri)
+const PROFONDITA = {
+  mezzo: { fronte: [110, 0.07], profilo: [110, 0.07] },
+  parallelo: { fronte: [85, 0.04], profilo: [100, 0.07] }, // cosce quasi parallele a terra
+};
+const MEMORIA_CALIB = 6; // secondi
+const DURATA_MINIMA = 0.4; // secondi: uno squat svelto ne dura circa 0.5 tra discesa e risalita
 const SOGLIA_VALGO = 0.82;
 const SOGLIA_SCHIENA_DEG = 8.0;
 
@@ -79,16 +85,19 @@ const CLIP_ERRORI = {
   "SCHIENA TROPPO INCLINATA": "schiena",
 };
 
+// Se gli errori sono piu' d'uno si dice solo il primo di questa lista: prima la sicurezza
+const PRIORITA = ["SCHIENA TROPPO INCLINATA", "GINOCCHIA IN DENTRO", "TALLONI SOLLEVATI", "POCO PROFONDO"];
+
 // Tono del messaggio: l'interfaccia decide i colori
 const TONI = { calibra: "calibra", ok: "ok", errore: "errore", avviso: "avviso", lavoro: "lavoro" };
 
 export class SquatEngine {
-  /** parla(testo, clip) e salva(riga) sono callback opzionali fornite dall'app. */
-  constructor({ parla = () => {}, salva = () => {} } = {}) {
+  /** parla(testo, clip) e salva(riga) sono callback opzionali fornite dall'app; profondita: "mezzo" o "parallelo". */
+  constructor({ parla = () => {}, salva = () => {}, profondita = "mezzo" } = {}) {
     this.parla = parla;
     this.salva = salva;
+    this.profondita = profondita in PROFONDITA ? profondita : "mezzo";
     this.repCount = 0;
-    this.ultimoRisultato = "";
     this.profilo = false;
     this.lato = 0; // lato piu visibile, usato di profilo
     this.ultimoT = null;
@@ -99,11 +108,20 @@ export class SquatEngine {
   resetCalibration(testo = "RESTA FERMO IN PIEDI (Calibrazione...)") {
     this.state = "CALIBRATING"; // CALIBRATING -> IDLE -> DISCESA -> RISALITA
     this.calibBuffer = [];
+    this.passati = []; // misure di chi e' gia' partito prima della calibrazione
     this.baseline = null;
     this.piccoRiposo = 0; // angolo massimo da quando e' in attesa
     this.cambioVistaDa = null;
     this.feedbackText = testo;
     this.feedbackTono = TONI.calibra;
+  }
+
+  /** Riparte da zero ripetizioni; si ricalibra perche' nel recupero ci si sposta. */
+  nuovaSerie() {
+    this.repCount = 0;
+    this.ultimoT = null;
+    this.filtri.clear();
+    this.resetCalibration();
   }
 
   _filtra(chiave, t, valore, beta) {
@@ -173,7 +191,7 @@ export class SquatEngine {
     }
 
     if (this.state === "CALIBRATING") {
-      this._calibra(t, ginocchio, p3, p2, piedi, valgo);
+      this._calibra(t, ginocchio, p3, p2, piedi, valgo, [t, ginocchio, schiena, hipKnee, valgo, piedi, lati]);
       return ginocchio;
     }
     if (this.state === "IDLE" && this._vistaCambiata(t, ginocchio)) {
@@ -184,21 +202,53 @@ export class SquatEngine {
     return ginocchio;
   }
 
-  _calibra(t, ginocchio, p3, p2, piedi, valgo) {
-    // Da una fotocamera vera le gambe tese misurano spesso 155-165 gradi: conta che siano ferme
-    const angoli = this.calibBuffer.map((x) => x.ginocchio).concat(ginocchio);
-    if (ginocchio <= 150 || Math.max(...angoli) - Math.min(...angoli) > 8) this.calibBuffer.length = 0;
-    if (ginocchio <= 150) return;
+  _calibra(t, ginocchio, p3, p2, piedi, valgo, misure) {
     const lungh = (p, a, b, i) => norm(sub(p[a[i]], p[b[i]]));
-    this.calibBuffer.push({
+    const x = {
       t, ginocchio, valgo, piedi,
       femore: mean([0, 1].map((i) => lungh(p3, ANCA, GINOCCHIO, i))),
       tibia: mean([0, 1].map((i) => lungh(p3, GINOCCHIO, CAVIGLIA, i))),
       tibia2d: [0, 1].map((i) => lungh(p2, GINOCCHIO, CAVIGLIA, i)),
-    });
-    const b = this.calibBuffer;
-    if (b.length < 8 || t - b[0].t < 1.2) return;
+      caviglia: this.profilo ? p2[CAVIGLIA[this.lato]] : meanVec([p2[27], p2[28]]),
+    };
 
+    // Chi si sposta sta ancora prendendo posto: si ricomincia. Chi fa squat tiene i piedi fermi
+    const primo = this.passati[0]?.x;
+    if (primo && (primo.profilo !== this.profilo ||
+        norm(sub(x.caviglia, primo.caviglia)) > 0.35 * mean(primo.tibia2d))) this.passati = [];
+    x.profilo = this.profilo;
+    this.passati.push({ x, misure });
+    while (t - this.passati[0].x.t > MEMORIA_CALIB) this.passati.shift();
+
+    // Fermo in piedi. Da una fotocamera vera le gambe tese misurano spesso 155-165 gradi: conta che siano ferme
+    const angoli = this.calibBuffer.map((y) => y.ginocchio).concat(ginocchio);
+    if (ginocchio <= 150 || Math.max(...angoli) - Math.min(...angoli) > 8) this.calibBuffer.length = 0;
+    if (ginocchio > 150) this.calibBuffer.push(x);
+    const b = this.calibBuffer;
+    if (b.length >= 8 && t - b[0].t >= 1.2) {
+      this._fissaBase(b);
+      this.feedbackText = "CALIBRATO! Inizia lo Squat";
+      this.feedbackTono = TONI.ok;
+      this.parla("Ci siamo, inizia pure", ["via"]);
+      return;
+    }
+
+    // Gia' in movimento: appena si vede una vera discesa si usano i momenti in piedi appena passati
+    const alto = Math.max(...this.passati.map((y) => y.x.ginocchio));
+    if (alto <= 150 || ginocchio > alto - 45) return;
+    const dritti = this.passati.map((y) => y.x).filter((y) => y.ginocchio > Math.max(150, alto - 8));
+    if (dritti.length < 4) return;
+    const daRivedere = this.passati.map((y) => y.misure);
+    this._fissaBase(dritti);
+    this.feedbackText = "CALIBRATO! Inizia lo Squat";
+    this.feedbackTono = TONI.ok;
+    // Cosi' conta anche la rep in corso; i movimenti fatti per mettersi in posizione non si commentano
+    this.rilettura = true;
+    for (const m of daRivedere) this._macchinaAStati(...m);
+    this.rilettura = false;
+  }
+
+  _fissaBase(b) {
     const femoreTibia = median(b.map((x) => x.femore / (x.tibia + 1e-6)));
     const talloni = {};
     for (const i of [0, 1]) {
@@ -215,9 +265,9 @@ export class SquatEngine {
       profilo: this.profilo,
     };
     this.state = "IDLE";
-    this.feedbackText = "CALIBRATO! Inizia lo Squat";
-    this.feedbackTono = TONI.ok;
-    this.parla("Ci siamo, inizia pure", ["via"]);
+    this.piccoRiposo = 0;
+    this.passati = [];
+    this.calibBuffer = [];
   }
 
   _vistaCambiata(t, ginocchio) {
@@ -343,7 +393,8 @@ export class SquatEngine {
     this.state = "IDLE";
     this.piccoRiposo = 0;
     // Movimenti minimi o troppo rapidi non sono ripetizioni
-    if (t - this.inizioRep < 0.6 || this.minKneeAngle > this.baseline.ginocchio - 40) {
+    if (t - this.inizioRep < DURATA_MINIMA || this.minKneeAngle > this.baseline.ginocchio - 40) {
+      if (this.rilettura) return;
       this.feedbackText = "Movimento troppo piccolo: non contato";
       this.feedbackTono = TONI.avviso;
       this.parla("Troppo corto, non lo conto", ["piccolo"]);
@@ -354,8 +405,8 @@ export class SquatEngine {
   }
 
   _profondo(hipKnee, ginocchio) {
-    // Basta un mezzo squat: non si chiede di portare le cosce parallele a terra
-    return ginocchio <= ANGOLO_PROFONDO || hipKnee <= 0.07;
+    const [angolo, altezza] = PROFONDITA[this.profondita][this.profilo ? "profilo" : "fronte"];
+    return ginocchio <= angolo || hipKnee <= altezza;
   }
 
   _valutaRep() {
@@ -367,12 +418,12 @@ export class SquatEngine {
     if (this.maxTorsoLeanExcess > SOGLIA_SCHIENA_DEG) errori.push("SCHIENA TROPPO INCLINATA");
 
     const esito = errori.length ? errori.join(" + ") : "SQUAT PERFETTO";
-    this.feedbackTono = errori.length ? TONI.errore : TONI.ok;
-    this.feedbackText = `REP ${this.repCount}: ${esito}`;
-    this.ultimoRisultato = this.feedbackText;
+    const principale = PRIORITA.find((e) => errori.includes(e));
+    this.feedbackTono = principale ? TONI.errore : TONI.ok;
+    this.feedbackText = `REP ${this.repCount}: ${principale ?? esito}`;
 
-    this.parla(`${this.repCount}, ${errori.length ? errori.map((e) => FRASI_ERRORI[e]).join(". ") : "perfetto"}`,
-      [`n${this.repCount}`, ...(errori.length ? errori.map((e) => CLIP_ERRORI[e]) : [`perfetto${1 + (this.repCount % 3)}`])]);
+    this.parla(`${this.repCount}, ${principale ? FRASI_ERRORI[principale] : "perfetto"}`,
+      [`n${this.repCount}`, principale ? CLIP_ERRORI[principale] : `perfetto${1 + (this.repCount % 3)}`]);
 
     this.salva({
       timestamp: Math.round(Date.now() / 10) / 100,

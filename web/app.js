@@ -1,7 +1,8 @@
 import { SquatEngine } from "./engine.js";
 import { parla, zitto, sblocca, preparaVoce, accendiVoce, voceAttiva, scegliVoce, voceScelta, suAvviso } from "./voce.js";
 import { attivaVetro } from "./vetro.js";
-import { Guardiano } from "./persona.js";
+import { Guardiano, Annunci } from "./persona.js";
+import { LIMITI, Percorso, leggiObiettivo, salvaObiettivo, durata, orologio } from "./obiettivo.js";
 import { caricaPosa, caricaOggetti, anticipa, suProgresso, istante, nero } from "./modelli.js";
 
 const $ = (id) => document.getElementById(id);
@@ -17,12 +18,13 @@ suAvviso((testo) => { mostraTesto($("avvisoCasa"), testo); mostraTesto($("avviso
 const CHIAVE = "squat_log";
 let log = [];
 try { log = JSON.parse(localStorage.getItem(CHIAVE)) || []; } catch { /* dati illeggibili: si riparte */ }
-let serie = []; // ripetizioni dell'allenamento in corso
+let fatte = []; // ripetizioni dell'allenamento in corso
 const pulita = (r) => r.esito === "SQUAT PERFETTO";
 
-function salva(riga) {
+function salva(rep) {
+  const riga = { ...rep, serie: percorso.serie };
   log.push(riga);
-  serie.push(riga);
+  fatte.push(riga);
   try { localStorage.setItem(CHIAVE, JSON.stringify(log)); } catch { /* memoria piena */ }
 }
 
@@ -98,7 +100,7 @@ function disegnaCasa() {
 
 function scaricaCsv() {
   const colonne = ["timestamp", "rep", "min_knee_angle", "hip_knee_diff_m", "max_heel_lift_m",
-    "min_knee_ratio", "torso_excess_deg", "esito"];
+    "min_knee_ratio", "torso_excess_deg", "esito", "serie"];
   const righe = [colonne.join(","), ...log.map((r) => colonne.map((c) => JSON.stringify(r[c] ?? "")).join(","))];
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([righe.join("\n")], { type: "text/csv" }));
@@ -129,8 +131,9 @@ function disegna(lm) {
 }
 
 // ---------- Avvio e fine ----------
-let pose = null, oggetti = null, motore = null, attivo = false, blocco = null;
-const guardiano = new Guardiano();
+let pose = null, oggetti = null, motore = null, percorso = null, attivo = false, blocco = null;
+let evento = null; // cosa succede dopo la ripetizione appena contata
+const guardiano = new Guardiano(), annunci = new Annunci();
 
 function spiega(e) {
   if (!navigator.mediaDevices) return "La fotocamera funziona solo da un indirizzo https.";
@@ -158,7 +161,7 @@ async function avvia() {
   parla("Mettiti in posizione", ["posizione"]);
   preparaVoce();
   const modello = caricaPosa(); // insieme alla fotocamera, non dopo
-  modello.catch(() => {}); // gestito in preparaModello
+  modello.catch(() => {}); // gestito piu' sotto
   try {
     video.srcObject = await navigator.mediaDevices.getUserMedia({
       video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false,
@@ -173,8 +176,12 @@ async function avvia() {
     btn.disabled = false;
     btn.textContent = "Inizia allenamento";
   }
-  serie = [];
-  motore = new SquatEngine({ parla, salva });
+  fatte = [];
+  percorso = new Percorso({ ...obiettivo });
+  evento = null;
+  motore = new SquatEngine({ parla: parlaMotore, salva, profondita: obiettivo.profondita });
+  annunci.azzera(performance.now() / 1000);
+  $("recupero").hidden = true;
   guardiano.azzera();
   sospesi.length = 0;
   ultimo = { testo: "", tono: "lavoro" };
@@ -209,21 +216,24 @@ async function avvia() {
   requestAnimationFrame(ciclo);
 }
 
-function termina() {
+/** completato: obiettivo raggiunto, la voce sta gia' facendo i complimenti. */
+function termina(completato = false) {
   attivo = false;
-  zitto();
+  if (!completato) zitto();
   spegniCamera();
   blocco?.release();
   blocco = null;
   $("allenamento").hidden = true;
   $("casa").hidden = false;
   disegnaCasa();
-  if (!serie.length) return;
-  parla("Ottimo lavoro!", ["fine"]);
+  if (!fatte.length) return;
+  if (!completato) parla("Ottimo lavoro!", ["fine"]);
 
-  $("rTitolo").textContent = `${serie.length} squat`;
-  $("rTesto").textContent = serie.every(pulita) ? "Tutti perfetti." : `${percento(serie)} perfetti`;
-  $("rErrori").replaceChildren(...contaErrori(serie).map(([nome, n]) => {
+  const { libero, serie } = percorso.obiettivo, finite = completato || percorso.inRecupero ? percorso.serie : percorso.serie - 1;
+  $("rTitolo").textContent = `${fatte.length} squat`;
+  $("rTesto").textContent = (libero ? "" : completato ? "Obiettivo raggiunto. " : `Serie complete: ${finite} di ${serie}. `) +
+    (fatte.every(pulita) ? "Tutti perfetti." : `${percento(fatte)} perfetti.`);
+  $("rErrori").replaceChildren(...contaErrori(fatte).map(([nome, n]) => {
     const li = el("li");
     li.append(el("span", nome), el("b", n));
     return li;
@@ -247,6 +257,10 @@ function stato(testo, tono) {
 const AVVISI = {
   piedi: "Posizionati in modo che si vedano i piedi",
   persona: "Non ti vedo bene. Mettiti in piedi, con i piedi visibili",
+};
+const FRASI_AVVISI = {
+  piedi: ["Fammi vedere anche i piedi", ["piedi"]],
+  persona: ["Non ti vedo bene, mettiti davanti al telefono", ["nonvedo"]],
 };
 /** Riquadro al centro; la fotocamera continua a cercare e lo toglie da sola. */
 function mostraAvviso(tipo) {
@@ -277,11 +291,59 @@ function verifica(t, lm) {
   return false;
 }
 
+// ---------- Serie e recupero ----------
+const FRASI_PERCORSO = {
+  tre: ["Dai, ne mancano tre", "tre"],
+  serie: ["Serie finita, adesso recupera", "recupera"],
+  fine: ["Allenamento finito, ottimo lavoro!", "completo"],
+};
+/** Voce del motore: al conteggio aggiunge a che punto e' la serie. */
+function parlaMotore(testo, clip) {
+  if (/^n\d+$/.test(clip[0])) {
+    evento = percorso.dopoRep(motore.repCount);
+    if (evento) {
+      const [frase, nome] = FRASI_PERCORSO[evento];
+      // "Ne mancano tre" al posto del complimento: chi va svelto altrimenti non fa in tempo a sentirlo
+      const breve = evento === "tre" && motore.feedbackTono === "ok";
+      testo = `${breve ? motore.repCount : testo}. ${frase}`;
+      clip = [...(breve ? clip.slice(0, 1) : clip), nome];
+    }
+  }
+  parla(testo, clip);
+}
+
+function iniziaRecupero(t) {
+  percorso.iniziaRecupero(t);
+  sospesi.length = 0;
+  disegna(null);
+  stato("", "lavoro");
+  mostraAvviso(null);
+  $("recSerie").textContent = `Serie ${percorso.serie} di ${percorso.obiettivo.serie} fatta`;
+  $("recupero").hidden = false;
+}
+function riparti() {
+  percorso.riparti();
+  motore.nuovaSerie();
+  annunci.azzera(performance.now() / 1000);
+  $("numero").textContent = 0;
+  $("recupero").hidden = true;
+  parla("Si riparte, nuova serie!", ["riparti"]);
+}
+function cicloRecupero(t) {
+  const cosa = percorso.controllaRecupero(t);
+  if (cosa === "riparti") { riparti(); return; }
+  if (cosa === "dieci") parla("Dieci secondi e si riparte", ["dieci"]);
+  const s = orologio(percorso.restano(t));
+  if ($("recTempo").textContent !== s) $("recTempo").textContent = s;
+  $("recAnello").style.setProperty("--v", (percorso.fineRecupero - t) / percorso.obiettivo.recupero);
+}
+
 let ultimoVideoT = -1;
 const sospesi = [];
 function ciclo() {
   if (!attivo) return;
   requestAnimationFrame(ciclo);
+  if (percorso.inRecupero) { cicloRecupero(performance.now() / 1000); return; }
   if (video.currentTime === ultimoVideoT || video.readyState < 2) return;
   ultimoVideoT = video.currentTime;
   if (canvas.width !== video.videoWidth || canvas.height !== video.videoHeight) { // anche se si ruota il telefono
@@ -304,33 +366,72 @@ function ciclo() {
   else sospesi.length = 0;
   if (sospesi.length > 90) sospesi.shift();
   if (valida) {
-    for (const f of sospesi.splice(0)) motore.update(...f);
+    for (const f of sospesi.splice(0)) if (evento !== "serie" && evento !== "fine") motore.update(...f);
     if (motore.state === "DISCESA" || motore.state === "RISALITA") { // durante il movimento resta l'ultimo giudizio
       testo = ultimo.testo;
       tono = ultimo.tono;
     } else {
-      testo = MESSAGGI[motore.feedbackText] ?? frase(motore.feedbackText);
+      testo = motore.feedbackText === PRONTO && !percorso.obiettivo.libero
+        ? `Serie ${percorso.serie} di ${percorso.obiettivo.serie}, inizia pure`
+        : MESSAGGI[motore.feedbackText] ?? frase(motore.feedbackText);
       tono = motore.feedbackTono;
       ultimo = { testo, tono };
     }
   }
-  mostraAvviso(guardiano.manca(t, lm2d, valida));
+  const manca = guardiano.manca(t, lm2d, valida), daDire = annunci.aggiorna(t, manca);
+  mostraAvviso(manca);
+  if (daDire) parla(...FRASI_AVVISI[daDire]);
   disegna(guardiano.confermata ? lm2d : null); // niente scheletro finche' non e' sicuro che sia una persona
   stato(testo, tono);
   $("numero").textContent = motore.repCount;
+  const cosa = evento;
+  evento = null;
+  if (cosa === "fine") termina(true);
+  else if (cosa === "serie") iniziaRecupero(t);
 }
 
 let ultimo = { testo: "", tono: "lavoro" };
+const PRONTO = "CALIBRATO! Inizia lo Squat";
 const MESSAGGI = {
-  "RESTA FERMO IN PIEDI (Calibrazione...)": "Resta fermo in piedi",
-  "CALIBRATO! Inizia lo Squat": "Inizia pure",
-  "VISTA CAMBIATA: resta fermo un secondo": "Ti sei girato, resta fermo",
+  "RESTA FERMO IN PIEDI (Calibrazione...)": "Mettiti in piedi e parti",
+  [PRONTO]: "Inizia pure",
+  "VISTA CAMBIATA: resta fermo un secondo": "Ti sei girato, continua pure",
   "Movimento troppo piccolo: non contato": "Troppo corto, non contato",
 };
 function frase(t) {
   const x = t.replace(/^REP \d+: (SQUAT )?/, "").replaceAll(" + ", ", ").toLowerCase();
   return maiuscola(x);
 }
+
+// ---------- Obiettivo ----------
+const obiettivo = leggiObiettivo();
+function mostraObiettivo() {
+  const { libero, serie, reps, recupero, profondita } = obiettivo;
+  $("obTitolo").textContent = libero ? "Squat liberi" : `${serie} serie da ${reps}`;
+  $("obDettagli").textContent = (libero ? "Senza obiettivo" : `Recupero ${durata(recupero)}`) +
+    (profondita === "parallelo" ? ", fino al parallelo" : ", mezzo squat");
+  $("obNumeri").hidden = libero;
+  $("vSerie").textContent = serie;
+  $("vReps").textContent = reps;
+  $("vRecupero").textContent = durata(recupero);
+  for (const b of document.querySelectorAll("[data-passo]")) {
+    const [nome, verso] = b.dataset.passo.split(" "), [min, max] = LIMITI[nome];
+    b.disabled = obiettivo[nome] === (verso === "+" ? max : min);
+  }
+  for (const r of document.querySelectorAll('input[name="modo"]')) r.checked = (r.value === "libero") === libero;
+  for (const r of document.querySelectorAll('input[name="profondita"]')) r.checked = r.value === profondita;
+}
+function cambiaObiettivo(cosa) {
+  Object.assign(obiettivo, cosa);
+  salvaObiettivo(obiettivo);
+  mostraObiettivo();
+}
+for (const b of document.querySelectorAll("[data-passo]")) {
+  const [nome, verso] = b.dataset.passo.split(" "), [min, max, passo] = LIMITI[nome];
+  b.onclick = () => cambiaObiettivo({ [nome]: Math.min(max, Math.max(min, obiettivo[nome] + (verso === "+" ? passo : -passo))) });
+}
+for (const r of document.querySelectorAll('input[name="modo"]')) r.onchange = () => cambiaObiettivo({ libero: r.value === "libero" });
+for (const r of document.querySelectorAll('input[name="profondita"]')) r.onchange = () => cambiaObiettivo({ profondita: r.value });
 
 // ---------- Comandi ----------
 function etichettaVoce() {
@@ -339,7 +440,8 @@ function etichettaVoce() {
   $("btnVoce").setAttribute("aria-pressed", voceAttiva());
 }
 $("btnAvvia").onclick = avvia;
-$("btnFine").onclick = termina;
+$("btnFine").onclick = () => termina();
+$("btnRiparti").onclick = riparti;
 $("btnCalib").onclick = () => motore.resetCalibration();
 $("btnCsv").onclick = scaricaCsv;
 $("btnVoce").onclick = () => {
@@ -389,5 +491,6 @@ navigator.serviceWorker?.register("sw.js").catch(console.error);
 anticipa().catch(console.warn); // se fallisce si riprova al tocco di "Inizia allenamento"
 
 etichettaVoce();
+mostraObiettivo();
 disegnaCasa();
 attivaVetro();

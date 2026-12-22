@@ -126,3 +126,32 @@ export class Guardiano {
     return true;
   }
 }
+
+const ATTESA_VOCE = 1.5;    // secondi di avviso sullo schermo prima di dirlo
+const TEMPO_PER_PIAZZARSI = 7;
+const DI_NUOVO_DOPO = 5;    // secondi senza problemi prima di poter ripetere lo stesso avviso
+
+/** Decide quando dire un avviso a voce: una volta sola finche' il problema non si risolve davvero. */
+export class Annunci {
+  constructor() { this.azzera(0); }
+  azzera(t) {
+    this.inizio = t;
+    this.tipo = null; this.da = 0;
+    this.beneDa = null;
+    this.detti = new Set();
+  }
+  /** tipo: avviso sullo schermo o null. Restituisce l'avviso da dire adesso, o null. */
+  aggiorna(t, tipo) {
+    if (!tipo) {
+      this.tipo = null;
+      this.beneDa ??= t;
+      if (t - this.beneDa >= DI_NUOVO_DOPO) this.detti.clear();
+      return null;
+    }
+    this.beneDa = null;
+    if (tipo !== this.tipo) { this.tipo = tipo; this.da = t; }
+    if (this.detti.has(tipo) || t - this.da < ATTESA_VOCE || t - this.inizio < TEMPO_PER_PIAZZARSI) return null;
+    this.detti.add(tipo);
+    return tipo;
+  }
+}

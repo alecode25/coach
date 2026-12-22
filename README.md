@@ -19,6 +19,9 @@ Prima di contare, l'app controlla che la posa sia di una persona intera e non di
 punti del corpo ben visibili (`web/persona.js`) e conferma del rilevatore di oggetti EfficientDet-Lite0.
 I modelli (circa 16 MB) si scaricano all'apertura della pagina, una volta sola, tranne con il risparmio dati attivo.
 
+L'allenamento può essere a serie (ripetizioni e recupero a scelta, `web/obiettivo.js`) o libero, con profondità
+"mezzo squat" o "parallelo". Se gli errori sono più d'uno la voce dice solo il più importante; nel CSV restano tutti.
+
 Voci (clip generate con `strumenti/genera_voci.py`, tagliate e normalizzate nel volume):
 
 - Serena: [Piper it_IT-serena-high](https://huggingface.co/rhasspy/piper-voices/tree/main/it/it_IT/serena/high), CC BY 4.0
