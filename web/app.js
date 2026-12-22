@@ -133,6 +133,7 @@ function disegna(lm) {
 // ---------- Avvio e fine ----------
 let pose = null, oggetti = null, motore = null, percorso = null, attivo = false, blocco = null;
 let evento = null; // cosa succede dopo la ripetizione appena contata
+let completo = false; // ultima ripetizione dell'ultima serie fatta
 const guardiano = new Guardiano(), annunci = new Annunci();
 
 function spiega(e) {
@@ -179,6 +180,8 @@ async function avvia() {
   fatte = [];
   percorso = new Percorso({ ...obiettivo });
   evento = null;
+  completo = false;
+  nascondiEsito();
   motore = new SquatEngine({ parla: parlaMotore, salva, profondita: obiettivo.profondita });
   annunci.azzera(performance.now() / 1000);
   $("recupero").hidden = true;
@@ -219,6 +222,7 @@ async function avvia() {
 /** completato: obiettivo raggiunto, la voce sta gia' facendo i complimenti. */
 function termina(completato = false) {
   attivo = false;
+  nascondiEsito();
   if (!completato) zitto();
   spegniCamera();
   blocco?.release();
@@ -297,9 +301,33 @@ const FRASI_PERCORSO = {
   serie: ["Serie finita, adesso recupera", "recupera"],
   fine: ["Allenamento finito, ottimo lavoro!", "completo"],
 };
+// ---------- Esito della ripetizione ----------
+const SUGGERIMENTI = { profondo: "Scendi di più", talloni: "Talloni a terra", ginocchia: "Ginocchia in fuori", schiena: "Schiena più dritta" };
+const DURATA_BENE = 1.1, DURATA_MALE = 1.7; // secondi: l'errore resta di piu' perche' c'e' da leggere
+let esitoFino = 0, esitoTimer = 0;
+
+/** Spunta verde, oppure X rossa con cosa correggere (consiglio). */
+function mostraEsito(consiglio) {
+  const e = $("esito"), dura = consiglio ? DURATA_MALE : DURATA_BENE;
+  nascondiEsito();
+  e.dataset.esito = consiglio ? "male" : "bene";
+  e.style.setProperty("--dura", `${dura}s`);
+  mostraTesto(e.querySelector("p"), consiglio ?? "");
+  void e.offsetWidth; // cosi' l'animazione riparte anche se la precedente non era finita
+  e.hidden = false;
+  esitoFino = performance.now() / 1000 + dura;
+  esitoTimer = setTimeout(nascondiEsito, dura * 1000);
+}
+function nascondiEsito() {
+  clearTimeout(esitoTimer);
+  esitoFino = 0;
+  $("esito").hidden = true;
+}
+
 /** Voce del motore: al conteggio aggiunge a che punto e' la serie. */
 function parlaMotore(testo, clip) {
   if (/^n\d+$/.test(clip[0])) {
+    mostraEsito(SUGGERIMENTI[clip[1]]);
     evento = percorso.dopoRep(motore.repCount);
     if (evento) {
       const [frase, nome] = FRASI_PERCORSO[evento];
@@ -319,7 +347,6 @@ function iniziaRecupero(t) {
   stato("", "lavoro");
   mostraAvviso(null);
   $("recSerie").textContent = `Serie ${percorso.serie} di ${percorso.obiettivo.serie} fatta`;
-  $("recupero").hidden = false;
 }
 function riparti() {
   percorso.riparti();
@@ -330,6 +357,7 @@ function riparti() {
   parla("Si riparte, nuova serie!", ["riparti"]);
 }
 function cicloRecupero(t) {
+  $("recupero").hidden = t < esitoFino; // prima l'esito dell'ultima ripetizione
   const cosa = percorso.controllaRecupero(t);
   if (cosa === "riparti") { riparti(); return; }
   if (cosa === "dieci") parla("Dieci secondi e si riparte", ["dieci"]);
@@ -344,6 +372,10 @@ function ciclo() {
   if (!attivo) return;
   requestAnimationFrame(ciclo);
   if (percorso.inRecupero) { cicloRecupero(performance.now() / 1000); return; }
+  if (completo) { // obiettivo raggiunto: si chiude dopo l'esito dell'ultima ripetizione
+    if (performance.now() / 1000 >= esitoFino) termina(true);
+    return;
+  }
   if (video.currentTime === ultimoVideoT || video.readyState < 2) return;
   ultimoVideoT = video.currentTime;
   if (canvas.width !== video.videoWidth || canvas.height !== video.videoHeight) { // anche se si ruota il telefono
@@ -386,7 +418,7 @@ function ciclo() {
   $("numero").textContent = motore.repCount;
   const cosa = evento;
   evento = null;
-  if (cosa === "fine") termina(true);
+  if (cosa === "fine") completo = true;
   else if (cosa === "serie") iniziaRecupero(t);
 }
 
@@ -440,7 +472,7 @@ function etichettaVoce() {
   $("btnVoce").setAttribute("aria-pressed", voceAttiva());
 }
 $("btnAvvia").onclick = avvia;
-$("btnFine").onclick = () => termina();
+$("btnFine").onclick = () => termina(completo);
 $("btnRiparti").onclick = riparti;
 $("btnCalib").onclick = () => motore.resetCalibration();
 $("btnCsv").onclick = scaricaCsv;
