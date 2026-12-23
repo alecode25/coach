@@ -67,6 +67,9 @@ const PROFONDITA = {
   parallelo: { fronte: [85, 0.04], profilo: [100, 0.07] }, // cosce quasi parallele a terra
 };
 const MEMORIA_CALIB = 6; // secondi
+// Gradi: oltre si chiede di raddrizzare il telefono. Sotto si corregge sempre, anche di poco: ignorare le pendenze
+// piccole somma il loro errore a quello della lettura, circa 3 gradi, e uno squat giusto puo' risultare sbagliato
+const PENDENZA_MASSIMA = 20;
 const DURATA_MINIMA = 0.4; // secondi: uno squat svelto ne dura circa 0.5 tra discesa e risalita
 const SOGLIA_VALGO = 0.82;
 // Ginocchio rispetto alla punta del piede, di fronte, in lunghezze della gamba: negativo = verso l'interno.
@@ -114,6 +117,16 @@ const PRIORITA = ["SCHIENA CURVA", "SCHIENA TROPPO INCLINATA", "TESTA TROPPO BAS
 // Tono del messaggio: l'interfaccia decide i colori
 const TONI = { calibra: "calibra", ok: "ok", errore: "errore", avviso: "avviso", lavoro: "lavoro" };
 
+/** Gradi di cui e' inclinata la linea da meta' piede alle spalle: per chi sta in piedi fa da filo a piombo.
+ *  La schiena da sola non va bene: chi sta curvo la tiene inclinata anche da fermo. */
+function filoAPiombo(p2) {
+  const [px, py] = meanVec([...TALLONE, ...PUNTA].map((i) => p2[i])), [sx, sy] = meanVec(SPALLA.map((i) => p2[i]));
+  return (Math.atan2(sx - px, py - sy) * 180) / Math.PI;
+}
+
+/** Vero se il telefono e' troppo storto per correggere le misure. lm: landmark immagine di chi sta in piedi. */
+export const troppoStorto = (lm, aspect) => Math.abs(filoAPiombo(lm.map(({ x, y }) => [x * aspect, y]))) > PENDENZA_MASSIMA;
+
 export class SquatEngine {
   /** parla(testo, clip) e salva(riga) sono callback opzionali fornite dall'app; profondita: "mezzo" o "parallelo". */
   constructor({ parla = () => {}, salva = () => {}, profondita = "mezzo" } = {}) {
@@ -134,6 +147,8 @@ export class SquatEngine {
     this.calibBuffer = [];
     this.passati = []; // misure di chi e' gia' partito prima della calibrazione
     this.baseline = null;
+    this.pendenza = 0; // gradi di cui il telefono e' storto, letti durante la calibrazione
+    this.storto = false; // troppo per correggere
     this.piccoRiposo = 0; // angolo massimo da quando e' in attesa
     this.calo = 0;
     this.scie = []; // [t, altezza del bacino] dell'ultimo mezzo secondo
@@ -199,10 +214,37 @@ export class SquatEngine {
     }
 
     this._aggiornaVista(p3, vis);
+    const letto = { t, p3, p2, vis, lm2d, sporge, rotazione: this.rotazione };
+    let [, ginocchio, ...altre] = this._misure(letto);
+    if (this.state === "CALIBRATING") {
+      this._calibra(letto, ginocchio);
+      return ginocchio;
+    }
+    const corpo = altre.at(-1);
+    this.calo = this._calo(corpo);
+    if (this._restaInPiedi(t, ginocchio, corpo)) return ginocchio;
+    ginocchio = this._ginocchioVisto(ginocchio, corpo);
+    // Anche in DISCESA: girandosi il ginocchio cambia di 20 gradi senza piegarsi, e sembra l'inizio di uno squat
+    if ((this.state === "IDLE" || this.state === "DISCESA") && this._vistaCambiata(t, ginocchio)) {
+      this.resetCalibration("VISTA CAMBIATA: resta fermo un secondo");
+      return ginocchio;
+    }
+    this._macchinaAStati(t, ginocchio, ...altre);
+    return ginocchio;
+  }
+
+  /** Punti come li vedrebbe un telefono dritto. */
+  _raddrizza(punti) {
+    const g = (this.pendenza * Math.PI) / 180, c = Math.cos(g), s = Math.sin(g);
+    return Object.fromEntries(Object.entries(punti).map(([i, [x, y, ...z]]) => [i, [c * x + s * y, c * y - s * x, ...z]]));
+  }
+
+  /** Misure di un fotogramma, nell'ordine in cui le riceve _macchinaAStati. */
+  _misure({ t, vis, lm2d, sporge, rotazione, ...letto }) {
+    const p3 = this._raddrizza(letto.p3), p2 = this._raddrizza(letto.p2);
     const lati = this.profilo ? [this.lato] : [0, 1];
 
-    let ginocchio = mean(lati.map((i) => angle3d(p3[ANCA[i]], p3[GINOCCHIO[i]], p3[CAVIGLIA[i]])));
-    this.ginocchio = ginocchio;
+    const ginocchio = mean(lati.map((i) => angle3d(p3[ANCA[i]], p3[GINOCCHIO[i]], p3[CAVIGLIA[i]])));
     const media = (g) => meanVec(lati.map((i) => p3[g[i]]));
     const anche = media(ANCA), spalle = media(SPALLA);
     const schiena = angle3d(spalle, anche, [anche[0], anche[1] - 1, anche[2]]);
@@ -225,24 +267,11 @@ export class SquatEngine {
       piede: Math.max(p2[27][1], p2[28][1]), // quello a terra, se l'altro e' alzato
       spalle: norm(sub(p2[11], p2[12])),
       sporge: this.profilo ? sporge : null,
-      ginocchia: this.profilo || this.rotazione > ROTAZIONE_GINOCCHIO ? [] : this._ginocchia(p2, vis, lm2d),
+      ginocchia: this.profilo || rotazione > ROTAZIONE_GINOCCHIO ? [] : this._ginocchia(p2, vis, lm2d),
       collo: this.profilo ? this._collo(p2, guardaASinistra(lm2d)) : null,
     };
 
-    if (this.state === "CALIBRATING") {
-      this._calibra(t, ginocchio, p3, p2, piedi, valgo, corpo, [t, ginocchio, schiena, hipKnee, valgo, piedi, lati, corpo]);
-      return ginocchio;
-    }
-    this.calo = this._calo(corpo);
-    if (this._restaInPiedi(t, ginocchio, corpo)) return ginocchio;
-    this.ginocchio = ginocchio = this._ginocchioVisto(ginocchio, corpo);
-    // Anche in DISCESA: girandosi il ginocchio cambia di 20 gradi senza piegarsi, e sembra l'inizio di uno squat
-    if ((this.state === "IDLE" || this.state === "DISCESA") && this._vistaCambiata(t, ginocchio)) {
-      this.resetCalibration("VISTA CAMBIATA: resta fermo un secondo");
-      return ginocchio;
-    }
-    this._macchinaAStati(t, ginocchio, schiena, hipKnee, valgo, piedi, lati, corpo);
-    return ginocchio;
+    return [t, ginocchio, schiena, hipKnee, valgo, piedi, lati, corpo];
   }
 
   /** Per ogni gamba [i, fuori, punta]: quanto ginocchio e punta del piede stanno in fuori rispetto ad anca e caviglia. */
@@ -268,10 +297,11 @@ export class SquatEngine {
     return (collo + gradi(inAvanti(orecchie, naso) - Math.PI / 2)) / 2; // il viso guarda a 90 gradi dal collo
   }
 
-  _calibra(t, ginocchio, p3, p2, piedi, valgo, corpo, misure) {
+  _calibra(letto, ginocchio) {
+    const { t, p3, p2 } = letto;
     const lungh = (p, a, b, i) => norm(sub(p[a[i]], p[b[i]]));
     const x = {
-      t, ginocchio, valgo, piedi, corpo,
+      letto, t, ginocchio,
       femore: mean([0, 1].map((i) => lungh(p3, ANCA, GINOCCHIO, i))),
       tibia: mean([0, 1].map((i) => lungh(p3, GINOCCHIO, CAVIGLIA, i))),
       tibia2d: [0, 1].map((i) => lungh(p2, GINOCCHIO, CAVIGLIA, i)),
@@ -279,12 +309,12 @@ export class SquatEngine {
     };
 
     // Chi si sposta sta ancora prendendo posto: si ricomincia. Chi fa squat tiene i piedi fermi
-    const primo = this.passati[0]?.x;
+    const primo = this.passati[0];
     if (primo && (primo.profilo !== this.profilo ||
         norm(sub(x.caviglia, primo.caviglia)) > 0.35 * mean(primo.tibia2d))) this.passati = [];
     x.profilo = this.profilo;
-    this.passati.push({ x, misure });
-    while (t - this.passati[0].x.t > MEMORIA_CALIB) this.passati.shift();
+    this.passati.push(x);
+    while (t - this.passati[0].t > MEMORIA_CALIB) this.passati.shift();
 
     // Fermo in piedi. Da una fotocamera vera le gambe tese misurano spesso 155-165 gradi: conta che siano ferme
     const angoli = this.calibBuffer.map((y) => y.ginocchio).concat(ginocchio);
@@ -292,7 +322,7 @@ export class SquatEngine {
     if (ginocchio > 150) this.calibBuffer.push(x);
     const b = this.calibBuffer;
     if (b.length >= 8 && t - b[0].t >= 1.2) {
-      this._fissaBase(b);
+      if (!this._fissaBase(b)) { b.shift(); return; }
       this.feedbackText = "CALIBRATO! Inizia lo Squat";
       this.feedbackTono = TONI.ok;
       this.parla("Ci siamo, inizia pure", ["via"]);
@@ -300,21 +330,35 @@ export class SquatEngine {
     }
 
     // Gia' in movimento: appena si vede una vera discesa si usano i momenti in piedi appena passati
-    const alto = Math.max(...this.passati.map((y) => y.x.ginocchio));
+    const alto = Math.max(...this.passati.map((y) => y.ginocchio));
     if (alto <= 150 || ginocchio > alto - 45) return;
-    const dritti = this.passati.map((y) => y.x).filter((y) => y.ginocchio > Math.max(150, alto - 8));
+    const dritti = this.passati.filter((y) => y.ginocchio > Math.max(150, alto - 8));
     if (dritti.length < 4) return;
-    const daRivedere = this.passati.map((y) => y.misure);
-    this._fissaBase(dritti);
+    const passati = this.passati;
+    if (!this._fissaBase(dritti)) { this.passati = []; return; }
     this.feedbackText = "CALIBRATO! Inizia lo Squat";
     this.feedbackTono = TONI.ok;
     // Cosi' conta anche la rep in corso; i movimenti fatti per mettersi in posizione non si commentano
     this.rilettura = true;
-    for (const [t, ginocchio, ...m] of daRivedere) this._macchinaAStati(t, this._ginocchioVisto(ginocchio, m.at(-1)), ...m);
+    for (const [t, ginocchio, ...m] of passati.map((y) => this._misure(y.letto))) this._macchinaAStati(t, this._ginocchioVisto(ginocchio, m.at(-1)), ...m);
     this.rilettura = false;
   }
 
+  /** Legge la pendenza del telefono da chi sta in piedi; false se e' troppa per correggerla. */
+  _leggiPendenza(b) {
+    const gradi = median(b.map((x) => filoAPiombo(x.letto.p2)));
+    this.storto = Math.abs(gradi) > PENDENZA_MASSIMA;
+    if (!this.storto) this.pendenza = gradi;
+    return !this.storto;
+  }
+
+  /** Fissa i riferimenti da chi sta in piedi; false se il telefono e' troppo storto per misurare. */
   _fissaBase(b) {
+    if (!this._leggiPendenza(b)) return false;
+    b = b.map((x) => { // solo adesso si sa di quanto raddrizzare
+      const [, , , , valgo, piedi, , corpo] = this._misure(x.letto);
+      return { ...x, valgo, piedi, corpo };
+    });
     const femoreTibia = median(b.map((x) => x.femore / (x.tibia + 1e-6)));
     const talloni = {};
     for (const i of [0, 1]) {
@@ -338,6 +382,7 @@ export class SquatEngine {
     this.piccoRiposo = 0;
     this.passati = [];
     this.calibBuffer = [];
+    return true;
   }
 
   /** Vero mentre si e' scesi in uno squat, non mentre ci si gira o ci si sistema. */
@@ -610,6 +655,7 @@ export class SquatEngine {
       min_knee_ratio: +this.minKneeAnkleRatio.toFixed(2),
       torso_excess_deg: +this.maxTorsoLeanExcess.toFixed(1),
       esito,
+      telefono_storto_deg: +this.pendenza.toFixed(1),
       ...(collo === null ? {} : { testa_in_avanti_deg: +collo.toFixed(1) }),
       ...(sporge === null ? {} : { sporgenza_schiena: +sporge.toFixed(3) }),
       ...(dentro === null ? {} : { ginocchio_punta: +dentro.valore.toFixed(3), ginocchio_lato: dentro.lato }),

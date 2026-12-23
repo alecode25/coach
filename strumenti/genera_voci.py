@@ -54,6 +54,7 @@ GUIDA = {
 }
 CORREZIONI = {
     "testa": ["Tieni la testa in linea con la schiena.", "Non piegare il collo, guarda avanti."],
+    "storto": ["Metti il telefono più dritto.", "Il telefono è storto, mettilo dritto."],
 }
 GRUPPI = {"guida": GUIDA, "correzioni": CORREZIONI}
 NUMERO = ["Siamo a {n}.", "E sono {n}.", "Siamo a quota {n}.", "Siamo arrivati a {n}."]

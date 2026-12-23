@@ -1,4 +1,4 @@
-import { SquatEngine } from "./engine.js";
+import { SquatEngine, troppoStorto } from "./engine.js";
 import { parla, zitto, sblocca, preparaVoce, accendiVoce, voceAttiva, scegliVoce, voceScelta, suAvviso } from "./voce.js";
 import { attivaVetro } from "./vetro.js";
 import { Guardiano, Annunci } from "./persona.js";
@@ -102,7 +102,7 @@ function disegnaCasa() {
 
 function scaricaCsv() {
   const colonne = ["timestamp", "rep", "min_knee_angle", "hip_knee_diff_m", "max_heel_lift_m",
-    "min_knee_ratio", "torso_excess_deg", "esito", "serie", "testa_in_avanti_deg", "sporgenza_schiena", "ginocchio_punta", "ginocchio_lato"];
+    "min_knee_ratio", "torso_excess_deg", "esito", "serie", "telefono_storto_deg", "testa_in_avanti_deg", "sporgenza_schiena", "ginocchio_punta", "ginocchio_lato"];
   const righe = [colonne.join(","), ...log.map((r) => colonne.map((c) => JSON.stringify(r[c] ?? "")).join(","))];
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([righe.join("\n")], { type: "text/csv" }));
@@ -244,10 +244,12 @@ function stato(testo, tono) {
 const AVVISI = {
   piedi: "Posizionati in modo che si vedano i piedi",
   persona: "Non ti vedo bene. Mettiti in piedi, con i piedi visibili",
+  storto: "Raddrizza il telefono",
 };
 const FRASI_AVVISI = {
   piedi: ["Fammi vedere anche i piedi", ["piedi"]],
   persona: ["Non ti vedo bene, mettiti davanti al telefono", ["nonvedo"]],
+  storto: ["Metti il telefono più dritto", ["storto"]],
 };
 /** Riquadro al centro; la fotocamera continua a cercare e lo toglie da sola. */
 function mostraAvviso(tipo) {
@@ -397,7 +399,8 @@ function ciclo() {
       ultimo = { testo, tono };
     }
   }
-  const manca = guardiano.manca(t, lm2d, valida), daDire = annunci.aggiorna(t, manca);
+  const storto = guardiano.confermata ? motore.storto : Boolean(lm2d) && troppoStorto(lm2d, video.videoWidth / video.videoHeight);
+  const manca = guardiano.manca(t, lm2d, valida, storto), daDire = annunci.aggiorna(t, manca);
   mostraAvviso(manca);
   if (daDire) parla(...FRASI_AVVISI[daDire]);
   scheletro.disegna(t, lm2d, guardiano.confermata, motore.lato, sagoma); // niente finche' non e' sicuro che sia una persona

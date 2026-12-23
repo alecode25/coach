@@ -14,6 +14,7 @@ const PERSA_DOPO = 1.5;
 const PIEDI = [[27, 29, 31], [28, 30, 32]]; // caviglia, tallone, punta
 const RICORDO_PERSONA = 2.5;
 const AVVISO_PERSONA = 1;  // secondi senza nessuno prima di avvisare
+const AVVISO_STORTO = 0.6; // secondi di telefono storto prima di avvisare
 const AVVISO_PIEDI = 0.6;  // secondi senza piedi prima di avvisare: un fotogramma sbagliato non basta
 
 const vis = (lm, i) => lm[i].visibility ?? 0;
@@ -51,6 +52,7 @@ export class Guardiano {
     this.personaL = -Infinity; // ultima volta in cui c'era di sicuro una persona, anche non intera
     this.senzaPiediDa = null;
     this.nessunoDa = null;
+    this.stortoDa = null;
     this.azzera();
   }
 
@@ -89,12 +91,16 @@ export class Guardiano {
     return true;
   }
 
-  /** Cosa manca per allenarsi: "piedi", "persona" o null. Da chiamare a ogni fotogramma, dopo aggiorna(). */
-  manca(t, lm, valida) {
+  /** Cosa manca per allenarsi: "piedi", "storto", "persona" o null. Da chiamare a ogni fotogramma, dopo aggiorna().
+   *  storto: il telefono e' troppo inclinato. Va detto anche prima della conferma: cosi' storta il rilevatore spesso non vede la persona. */
+  manca(t, lm, valida, storto) {
     const piedi = this.mancanoPiedi(t, lm);
     if (valida || this.inAttesa) this.nessunoDa = null;
     else this.nessunoDa ??= t;
+    if (storto && (this.confermata || interaInPiedi(lm))) this.stortoDa ??= t;
+    else if (lm && !storto) this.stortoDa = null; // senza posa per qualche istante l'avviso resta com'e'
     if (piedi) return "piedi";
+    if (this.stortoDa !== null && t - this.stortoDa >= AVVISO_STORTO) return "storto";
     return this.nessunoDa !== null && t - this.nessunoDa >= AVVISO_PERSONA ? "persona" : null;
   }
 

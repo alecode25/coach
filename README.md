@@ -34,6 +34,10 @@ Una ripetizione conta solo se scende anche il bacino: alzare un piede o un ginoc
 Di fronte la profondità si legge da quanto scende il bacino, perché MediaPipe da davanti può sbagliare l'angolo del ginocchio di oltre 50 gradi.
 Le ginocchia si giudicano una per una rispetto alla punta del piede. La soglia viene da pochi video di due persone: è provvisoria.
 
+Il telefono può essere un po' storto: da fermo in piedi la linea da metà piede alle spalle fa da filo a piombo (`_leggiPendenza` in `web/engine.js`)
+e tutti i punti vengono raddrizzati di quell'angolo prima di misurare schiena e profondità (`telefono_storto_deg` nel CSV).
+La lettura sbaglia di circa 3 gradi, a volte 5. Oltre 20 gradi l'app chiede di raddrizzarlo. Se il telefono si sposta durante la serie serve "Ricalibra".
+
 L'allenamento può essere a serie (ripetizioni e recupero a scelta, `web/obiettivo.js`) o libero, con profondità
 "mezzo squat" o "parallelo". Se gli errori sono più d'uno la voce dice solo il più importante; nel CSV restano tutti.
 
