@@ -21,7 +21,13 @@ I modelli (circa 32 MB) si scaricano all'apertura della pagina, una volta sola, 
 
 Di profilo un secondo modello (YOLOv8n-pose, 4 punti da testa a bacino, `web/schiena.js`) segue la curva della schiena:
 sul video si vedono solo la schiena e la gamba fino al piede (`web/scheletro.js`), e l'app salva nel CSV `curvatura_schiena_deg`, cioè quanti gradi si è piegata rispetto a quando si sta in piedi.
-Per ora è solo una misura e non cambia il giudizio. Di fronte il modello non viene usato. Dopo un nuovo training:
+Per ora è solo una misura e non cambia il giudizio. Di fronte il modello non viene usato.
+
+Sempre di profilo si controlla la testa: se per almeno un terzo della ripetizione è piegata in avanti oltre 15 gradi rispetto a quando si sta in piedi,
+l'esito è "Testa troppo bassa" (`testa_in_avanti_deg` nel CSV, `SOGLIA_COLLO_DEG` in `web/engine.js`).
+Una ripetizione conta solo se scende anche il bacino: alzare un piede o un ginocchio non vale, né di profilo né di fronte.
+
+Dopo un nuovo training del modello della schiena:
 
 ```
 yolo export model=best.pt format=onnx imgsz=416 opset=17

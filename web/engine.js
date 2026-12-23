@@ -1,5 +1,6 @@
 // Motore biomeccanico dello squat: porting di squat_engine.py.
 // Nessuna dipendenza dal browser: riceve i landmark e restituisce stato e feedback.
+import { guardaASinistra } from "./schiena.js";
 
 // ---------- Utilita' vettoriali ----------
 const sub = (a, b) => a.map((v, i) => v - b[i]);
@@ -55,9 +56,9 @@ class OneEuroFilter {
 
 // ---------- Costanti ----------
 // Indici MediaPipe per lato (0 = sinistro, 1 = destro)
-const SPALLA = [11, 12], ANCA = [23, 24], GINOCCHIO = [25, 26];
+const NASO = 0, ORECCHIO = [7, 8], SPALLA = [11, 12], ANCA = [23, 24], GINOCCHIO = [25, 26];
 const CAVIGLIA = [27, 28], TALLONE = [29, 30], PUNTA = [31, 32];
-export const INDICI = [SPALLA, ANCA, GINOCCHIO, CAVIGLIA, TALLONE, PUNTA].flat();
+export const INDICI = [NASO, ORECCHIO, SPALLA, ANCA, GINOCCHIO, CAVIGLIA, TALLONE, PUNTA].flat();
 
 const SOGLIA_TALLONE_M = 0.045;
 // Quanto scendere: gradi al ginocchio, oppure altezza delle anche sopra le ginocchia (metri)
@@ -69,12 +70,19 @@ const MEMORIA_CALIB = 6; // secondi
 const DURATA_MINIMA = 0.4; // secondi: uno squat svelto ne dura circa 0.5 tra discesa e risalita
 const SOGLIA_VALGO = 0.82;
 const SOGLIA_SCHIENA_DEG = 8.0;
+// Testa e collo piegati in avanti rispetto al busto, in piu' di quando si sta in piedi. Chi guarda avanti scende sotto zero
+const SOGLIA_COLLO_DEG = 15;
+const COLLO_IN_PIEDI = [0, 20]; // chi si calibra guardando in basso non sposta il riferimento oltre questi valori
+const MUSO_MINIMO = 0.09; // naso-orecchie rispetto al busto: sotto, il viso e' girato verso la fotocamera
+// Se una gamba si piega e il bacino non scende e' un piede alzato. Negli squat veri il calo e' almeno quello previsto dal ginocchio
+const CALO_MINIMO = 0.5;
 
 const FRASI_ERRORI = {
   "POCO PROFONDO": "Scendi di più",
   "TALLONI SOLLEVATI": "Tieni i talloni a terra",
   "GINOCCHIA IN DENTRO": "Spingi le ginocchia in fuori",
   "SCHIENA TROPPO INCLINATA": "Tieni il petto più alto, schiena più dritta",
+  "TESTA TROPPO BASSA": "Tieni la testa in linea con la schiena",
 };
 
 // Clip vocali corrispondenti (vedi voce.js)
@@ -83,10 +91,11 @@ const CLIP_ERRORI = {
   "TALLONI SOLLEVATI": "talloni",
   "GINOCCHIA IN DENTRO": "ginocchia",
   "SCHIENA TROPPO INCLINATA": "schiena",
+  "TESTA TROPPO BASSA": "testa",
 };
 
 // Se gli errori sono piu' d'uno si dice solo il primo di questa lista: prima la sicurezza
-const PRIORITA = ["SCHIENA TROPPO INCLINATA", "GINOCCHIA IN DENTRO", "TALLONI SOLLEVATI", "POCO PROFONDO"];
+const PRIORITA = ["SCHIENA TROPPO INCLINATA", "TESTA TROPPO BASSA", "GINOCCHIA IN DENTRO", "TALLONI SOLLEVATI", "POCO PROFONDO"];
 
 // Tono del messaggio: l'interfaccia decide i colori
 const TONI = { calibra: "calibra", ok: "ok", errore: "errore", avviso: "avviso", lavoro: "lavoro" };
@@ -192,16 +201,35 @@ export class SquatEngine {
       if (Math.min(vis[TALLONE[i]], vis[PUNTA[i]]) > vmin) piedi[i] = p2[PUNTA[i]][1] - p2[TALLONE[i]][1];
     }
 
+    const corpo = {
+      anca: (p2[23][1] + p2[24][1]) / 2,
+      piede: Math.max(p2[27][1], p2[28][1]), // quello a terra, se l'altro e' alzato
+      collo: this.profilo ? this._collo(p2, guardaASinistra(lm2d)) : null,
+    };
+
     if (this.state === "CALIBRATING") {
-      this._calibra(t, ginocchio, p3, p2, piedi, valgo, [t, ginocchio, schiena, hipKnee, valgo, piedi, lati]);
+      this._calibra(t, ginocchio, p3, p2, piedi, valgo, corpo, [t, ginocchio, schiena, hipKnee, valgo, piedi, lati, corpo]);
       return ginocchio;
     }
     if (this.state === "IDLE" && this._vistaCambiata(t, ginocchio)) {
       this.resetCalibration("VISTA CAMBIATA: resta fermo un secondo");
       return ginocchio;
     }
-    this._macchinaAStati(t, ginocchio, schiena, hipKnee, valgo, piedi, lati);
+    this._macchinaAStati(t, ginocchio, schiena, hipKnee, valgo, piedi, lati, corpo);
     return ginocchio;
+  }
+
+  /** Gradi di testa e collo in avanti rispetto al busto, di profilo: 0 = in linea, positivi = mento verso il petto. */
+  _collo(p2, aSinistra) {
+    const verso = aSinistra ? -1 : 1;
+    const medio = ([a, b]) => [(p2[a][0] + p2[b][0]) / 2, (p2[a][1] + p2[b][1]) / 2];
+    const spalle = medio(SPALLA), anche = medio(ANCA), orecchie = medio(ORECCHIO), naso = p2[NASO];
+    const inAvanti = (da, a) => Math.atan2(verso * (a[0] - da[0]), da[1] - a[1]);
+    const busto = inAvanti(anche, spalle);
+    const gradi = (x) => (Math.atan2(Math.sin(x - busto), Math.cos(x - busto)) * 180) / Math.PI;
+    const collo = gradi(inAvanti(spalle, orecchie));
+    if (norm(sub(naso, orecchie)) < MUSO_MINIMO * norm(sub(spalle, anche))) return collo;
+    return (collo + gradi(inAvanti(orecchie, naso) - Math.PI / 2)) / 2; // il viso guarda a 90 gradi dal collo
   }
 
   /** Piega lombare in gradi, letta a parte (schiena.js). Conta solo di profilo, e solo rispetto a quando si sta in piedi. */
@@ -222,10 +250,10 @@ export class SquatEngine {
     return Math.max(...c.slice(2).map((_, i) => median(c.slice(i, i + 3)))) - this.curvaBase;
   }
 
-  _calibra(t, ginocchio, p3, p2, piedi, valgo, misure) {
+  _calibra(t, ginocchio, p3, p2, piedi, valgo, corpo, misure) {
     const lungh = (p, a, b, i) => norm(sub(p[a[i]], p[b[i]]));
     const x = {
-      t, ginocchio, valgo, piedi,
+      t, ginocchio, valgo, piedi, corpo,
       femore: mean([0, 1].map((i) => lungh(p3, ANCA, GINOCCHIO, i))),
       tibia: mean([0, 1].map((i) => lungh(p3, GINOCCHIO, CAVIGLIA, i))),
       tibia2d: [0, 1].map((i) => lungh(p2, GINOCCHIO, CAVIGLIA, i)),
@@ -282,6 +310,9 @@ export class SquatEngine {
       valgo: median(b.map((x) => x.valgo)),
       tibia: median(b.map((x) => x.tibia)),
       tibia2d: medianVec(b.map((x) => x.tibia2d)),
+      anca: median(b.map((x) => x.corpo.anca)),
+      gamba: median(b.map((x) => x.corpo.piede - x.corpo.anca)),
+      collo: this.profilo ? clip(median(b.map((x) => x.corpo.collo)), ...COLLO_IN_PIEDI) : null,
       profilo: this.profilo,
     };
     this.state = "IDLE";
@@ -305,7 +336,7 @@ export class SquatEngine {
     return this.picco > this.minKneeAngle + 0.5 * escursione;
   }
 
-  _macchinaAStati(t, ginocchio, schiena, hipKnee, valgo, piedi, lati) {
+  _macchinaAStati(t, ginocchio, schiena, hipKnee, valgo, piedi, lati, corpo) {
     const inPiedi = this.baseline.ginocchio;
     const sogliaInizio = inPiedi - 20;
 
@@ -321,11 +352,15 @@ export class SquatEngine {
             this.baseline.talloni[i] = 0.95 * vecchio + 0.05 * piedi[i];
           }
         }
+        if (ginocchio > sogliaInizio) { // basta un passo per cambiare queste: seguono anche chi non tende del tutto le gambe
+          this.baseline.anca += 0.2 * (corpo.anca - this.baseline.anca);
+          this.baseline.gamba += 0.2 * (corpo.piede - corpo.anca - this.baseline.gamba);
+        }
         return;
       }
     }
 
-    this._misura(schiena, valgo, piedi, lati);
+    this._misura(schiena, valgo, piedi, lati, corpo);
     if (ginocchio < this.minKneeAngle) {
       this.minKneeAngle = ginocchio;
       this.bottomHipKneeDiff = hipKnee;
@@ -379,7 +414,9 @@ export class SquatEngine {
     this.maxHeelLift = 0;
     this.minKneeAnkleRatio = 1.0;
     this.maxTorsoLeanExcess = 0;
-    this.ultimi = { tallone: [], valgo: [], schiena: [] };
+    this.maxCalo = 0;
+    this.colli = [];
+    this.ultimi = { tallone: [], valgo: [], schiena: [], calo: [] };
     this.curveRep = [];
     this.curvaBase = this.curveInPiedi.length >= 3 ? median(this.curveInPiedi) : null;
     this.feedbackText = "DISCESA...";
@@ -394,7 +431,12 @@ export class SquatEngine {
     return coda.length === n ? median(coda) : null;
   }
 
-  _misura(schiena, valgo, piedi, lati) {
+  _misura(schiena, valgo, piedi, lati, corpo) {
+    // Quanto e' sceso il bacino, in lunghezze della gamba: nell'immagine e rispetto al piede a terra
+    const { anca, gamba } = this.baseline;
+    const calo = this._stabile("calo", Math.min(corpo.anca - anca, gamba - (corpo.piede - corpo.anca)) / (gamba + 1e-6));
+    if (calo !== null) this.maxCalo = Math.max(this.maxCalo, calo);
+    if (corpo.collo !== null) this.colli.push(corpo.collo);
     const alzate = lati.filter((i) => i in piedi && i in this.baseline.talloni)
       .map((i) => (piedi[i] - this.baseline.talloni[i]) / (this.baseline.tibia2d[i] + 1e-6));
     if (alzate.length) {
@@ -422,8 +464,27 @@ export class SquatEngine {
       this.parla("Troppo corto, non lo conto", ["piccolo"]);
       return;
     }
+    if (!this._bacinoSceso()) { // piede alzato o passo: si segnala solo sullo schermo, senza interrompere con la voce
+      if (this.rilettura) return;
+      this.feedbackText = "Piede alzato: non contato";
+      this.feedbackTono = TONI.avviso;
+      return;
+    }
     this.repCount += 1;
     this._valutaRep();
+  }
+
+  _bacinoSceso() {
+    // Con le gambe piegate allo stesso modo la distanza anca-caviglia dipende solo dal ginocchio
+    const distanza = (gradi) => Math.sin((gradi * Math.PI) / 360);
+    return this.maxCalo >= CALO_MINIMO * (1 - distanza(this.minKneeAngle) / distanza(this.baseline.ginocchio));
+  }
+
+  /** Gradi in piu' rispetto allo stare in piedi, tenuti per almeno un terzo della ripetizione; null se non misurati. */
+  _colloRep() {
+    if (!this.baseline.profilo || this.colli.length < 6) return null;
+    const c = [...this.colli].sort((a, b) => a - b);
+    return c[Math.floor((c.length * 2) / 3)] - this.baseline.collo;
   }
 
   _profondo(hipKnee, ginocchio) {
@@ -438,6 +499,8 @@ export class SquatEngine {
     if (!this.profilo && this.maxHeelLift > SOGLIA_TALLONE_M) errori.push("TALLONI SOLLEVATI");
     if (this.minKneeAnkleRatio < SOGLIA_VALGO) errori.push("GINOCCHIA IN DENTRO");
     if (this.maxTorsoLeanExcess > SOGLIA_SCHIENA_DEG) errori.push("SCHIENA TROPPO INCLINATA");
+    const collo = this._colloRep();
+    if (collo > SOGLIA_COLLO_DEG) errori.push("TESTA TROPPO BASSA");
 
     const esito = errori.length ? errori.join(" + ") : "SQUAT PERFETTO";
     const principale = PRIORITA.find((e) => errori.includes(e));
@@ -458,6 +521,7 @@ export class SquatEngine {
       torso_excess_deg: +this.maxTorsoLeanExcess.toFixed(1),
       esito,
       ...(curvatura === null ? {} : { curvatura_schiena_deg: +curvatura.toFixed(1) }),
+      ...(collo === null ? {} : { testa_in_avanti_deg: +collo.toFixed(1) }),
     });
   }
 }

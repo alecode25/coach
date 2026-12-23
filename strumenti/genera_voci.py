@@ -7,7 +7,8 @@ Giovanni: Kyutai Pocket TTS italiano (CC BY 4.0) pip install pocket-tts soundfil
     python genera_voci.py giovanni italian_24l ../web/voci
 
 Con "guida" in fondo genera <voce>-guida.mp3/.json: le frasi su serie, recupero e inquadratura,
-separate per poterle rifare senza toccare numeri e correzioni.
+separate per poterle rifare senza toccare numeri e correzioni. Con "correzioni" genera <voce>-correzioni:
+le correzioni aggiunte dopo le prime.
 Modello di Serena: https://huggingface.co/rhasspy/piper-voices/tree/main/it/it_IT/serena/high
 """
 import json
@@ -51,6 +52,10 @@ GUIDA = {
     "riparti": ["Si riparte, nuova serie!", "Ripartiamo con la nuova serie!"],
     "completo": ["Allenamento finito, ottimo lavoro!", "Hai finito l'allenamento, ottimo lavoro!"],
 }
+CORREZIONI = {
+    "testa": ["Tieni la testa in linea con la schiena.", "Non piegare il collo, guarda avanti."],
+}
+GRUPPI = {"guida": GUIDA, "correzioni": CORREZIONI}
 NUMERO = ["Siamo a {n}.", "E sono {n}.", "Siamo a quota {n}.", "Siamo arrivati a {n}."]
 SCELTE = {
     "serena": {"ginocchia": 1, "talloni": 1, "n2": 1, "n6": 1, "n8": 1, "n13": 1, "n16": 1, "n19": 1, "n34": 1},
@@ -103,11 +108,11 @@ def motore(nome, modello):
 
 def main():
     nome, modello, uscita = sys.argv[1:4]
-    guida = sys.argv[4:5] == ["guida"]
+    gruppo = sys.argv[4] if len(sys.argv) > 4 else ""
     clip = motore(nome, modello)
-    base = f"{uscita}/{nome}" + ("-guida" if guida else "")
+    base = f"{uscita}/{nome}" + (f"-{gruppo}" if gruppo else "")
     pezzi, indice, t = [], {}, 0.0
-    for chiave, testi in (GUIDA if guida else frasi()).items():
+    for chiave, testi in (GRUPPI[gruppo] if gruppo else frasi()).items():
         x, sr = clip(testi[SCELTE[nome].get(chiave, 0)])
         pausa = np.zeros(int(0.3 * sr), dtype=np.float32)
         indice[chiave] = [round(t + len(pausa) / sr, 3), round(len(x) / sr, 3)]

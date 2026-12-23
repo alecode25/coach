@@ -102,7 +102,7 @@ function disegnaCasa() {
 
 function scaricaCsv() {
   const colonne = ["timestamp", "rep", "min_knee_angle", "hip_knee_diff_m", "max_heel_lift_m",
-    "min_knee_ratio", "torso_excess_deg", "esito", "serie", "curvatura_schiena_deg"];
+    "min_knee_ratio", "torso_excess_deg", "esito", "serie", "curvatura_schiena_deg", "testa_in_avanti_deg"];
   const righe = [colonne.join(","), ...log.map((r) => colonne.map((c) => JSON.stringify(r[c] ?? "")).join(","))];
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([righe.join("\n")], { type: "text/csv" }));
@@ -285,7 +285,7 @@ const FRASI_PERCORSO = {
   fine: ["Allenamento finito, ottimo lavoro!", "completo"],
 };
 // ---------- Esito della ripetizione ----------
-const SUGGERIMENTI = { profondo: "Scendi di più", talloni: "Talloni a terra", ginocchia: "Ginocchia in fuori", schiena: "Schiena più dritta" };
+const SUGGERIMENTI = { profondo: "Scendi di più", talloni: "Talloni a terra", ginocchia: "Ginocchia in fuori", schiena: "Schiena più dritta", testa: "Alza la testa" };
 const DURATA_BENE = 1.1, DURATA_MALE = 1.7; // secondi: l'errore resta di piu' perche' c'e' da leggere
 let esitoFino = 0, esitoTimer = 0;
 
@@ -415,6 +415,7 @@ const MESSAGGI = {
   [PRONTO]: "Inizia pure",
   "VISTA CAMBIATA: resta fermo un secondo": "Ti sei girato, continua pure",
   "Movimento troppo piccolo: non contato": "Troppo corto, non contato",
+  "Piede alzato: non contato": "Piede alzato, non contato",
 };
 function frase(t) {
   const x = t.replace(/^REP \d+: (SQUAT )?/, "").replaceAll(" + ", ", ").toLowerCase();

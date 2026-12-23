@@ -1,9 +1,10 @@
 // App: prima la rete, poi la cache (gli aggiornamenti arrivano subito, offline funziona).
 // MediaPipe, ONNX Runtime e modelli: indirizzi con versione fissa, quindi prima la cache.
-const APP = "squat-app-v7", MODELLI = "squat-modelli-v1";
+const APP = "squat-app-v8", MODELLI = "squat-modelli-v1";
 const FILE = ["./", "style.css", "app.js", "engine.js", "voce.js", "vetro.js", "persona.js", "obiettivo.js", "modelli.js", "schiena.js", "schiena-worker.js", "scheletro.js", "manifest.webmanifest",
   "fonts/sofia.woff2", "icons/icon-192.png",
-  "voci/serena.mp3", "voci/serena.json", "voci/serena-guida.mp3", "voci/serena-guida.json"];
+  "voci/serena.mp3", "voci/serena.json", "voci/serena-guida.mp3", "voci/serena-guida.json",
+  "voci/serena-correzioni.mp3", "voci/serena-correzioni.json"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(APP).then((c) => c.addAll(FILE)).then(() => self.skipWaiting()));
