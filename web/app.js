@@ -102,7 +102,7 @@ function disegnaCasa() {
 
 function scaricaCsv() {
   const colonne = ["timestamp", "rep", "min_knee_angle", "hip_knee_diff_m", "max_heel_lift_m",
-    "min_knee_ratio", "torso_excess_deg", "esito", "serie", "curvatura_schiena_deg", "testa_in_avanti_deg"];
+    "min_knee_ratio", "torso_excess_deg", "esito", "serie", "curvatura_schiena_deg", "testa_in_avanti_deg", "ginocchio_punta", "ginocchio_lato"];
   const righe = [colonne.join(","), ...log.map((r) => colonne.map((c) => JSON.stringify(r[c] ?? "")).join(","))];
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([righe.join("\n")], { type: "text/csv" }));

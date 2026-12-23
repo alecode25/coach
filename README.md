@@ -27,6 +27,9 @@ Sempre di profilo si controlla la testa: se per almeno un terzo della ripetizion
 l'esito è "Testa troppo bassa" (`testa_in_avanti_deg` nel CSV, `SOGLIA_COLLO_DEG` in `web/engine.js`).
 Una ripetizione conta solo se scende anche il bacino: alzare un piede o un ginocchio non vale, né di profilo né di fronte.
 
+Di fronte la profondità si legge da quanto scende il bacino, perché MediaPipe da davanti può sbagliare l'angolo del ginocchio di oltre 50 gradi.
+Le ginocchia si giudicano una per una rispetto alla punta del piede. La soglia viene da pochi video di due persone: è provvisoria.
+
 Dopo un nuovo training del modello della schiena:
 
 ```
