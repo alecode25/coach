@@ -383,8 +383,8 @@ function ciclo() {
   if (sospesi.length > 90) sospesi.shift();
   if (valida) {
     for (const f of sospesi.splice(0)) if (evento !== "serie" && evento !== "fine") motore.update(...f);
-    if (scheletro.aggiornaVista(t, motore)) schiena.azzera(); // appena girati: la curva di prima non vale piu'
-    if (scheletro.profilo) schiena.guarda(t, video, lm2d);
+    scheletro.aggiornaVista(t, motore);
+    if (motore.profilo || scheletro.profilo) schiena.guarda(t, video, lm2d); // gia' mentre ci si gira: la curva e' pronta prima
     if (motore.state === "DISCESA" || motore.state === "RISALITA") { // durante il movimento resta l'ultimo giudizio
       testo = ultimo.testo;
       tono = ultimo.tono;

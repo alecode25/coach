@@ -76,6 +76,7 @@ const COLLO_IN_PIEDI = [0, 20]; // chi si calibra guardando in basso non sposta 
 const MUSO_MINIMO = 0.09; // naso-orecchie rispetto al busto: sotto, il viso e' girato verso la fotocamera
 // Se una gamba si piega e il bacino non scende e' un piede alzato. Negli squat veri il calo e' almeno quello previsto dal ginocchio
 const CALO_MINIMO = 0.5;
+const CALO_IN_PIEDI = 0.08; // lunghezze della gamba: sotto, si e' ancora in piedi qualunque cosa dica il ginocchio
 
 const FRASI_ERRORI = {
   "POCO PROFONDO": "Scendi di più",
@@ -108,6 +109,7 @@ export class SquatEngine {
     this.profondita = profondita in PROFONDITA ? profondita : "mezzo";
     this.repCount = 0;
     this.profilo = false;
+    this.rotazione = 0; // gradi: 0 = di fronte, 90 = di profilo
     this.lato = 0; // lato piu visibile, usato di profilo
     this.ultimoT = null;
     this.filtri = new Map();
@@ -121,6 +123,7 @@ export class SquatEngine {
     this.baseline = null;
     this.piccoRiposo = 0; // angolo massimo da quando e' in attesa
     this.curveInPiedi = []; // ultime curvature della schiena da fermo, solo di profilo
+    this.calo = 0;
     this.cambioVistaDa = null;
     this.feedbackText = testo;
     this.feedbackTono = TONI.calibra;
@@ -147,9 +150,9 @@ export class SquatEngine {
     // Quanto sono ruotate anche e spalle: 0 = frontale, 90 = profilo
     const dx = Math.abs(p3[23][0] - p3[24][0]) + Math.abs(p3[11][0] - p3[12][0]);
     const dz = Math.abs(p3[23][2] - p3[24][2]) + Math.abs(p3[11][2] - p3[12][2]);
-    const rotazione = (Math.atan2(dz, dx) * 180) / Math.PI;
+    this.rotazione = (Math.atan2(dz, dx) * 180) / Math.PI;
     // Due soglie diverse, per non saltare avanti e indietro
-    this.profilo = rotazione > (this.profilo ? 40 : 55);
+    this.profilo = this.rotazione > (this.profilo ? 40 : 55);
 
     const punteggio = [0, 1].map((i) =>
       [ANCA, GINOCCHIO, CAVIGLIA, TALLONE, PUNTA].reduce((s, g) => s + vis[g[i]], 0));
@@ -211,7 +214,9 @@ export class SquatEngine {
       this._calibra(t, ginocchio, p3, p2, piedi, valgo, corpo, [t, ginocchio, schiena, hipKnee, valgo, piedi, lati, corpo]);
       return ginocchio;
     }
-    if (this.state === "IDLE" && this._vistaCambiata(t, ginocchio)) {
+    this.calo = this._calo(corpo);
+    // Anche in DISCESA: girandosi il ginocchio cambia di 20 gradi senza piegarsi, e sembra l'inizio di uno squat
+    if ((this.state === "IDLE" || this.state === "DISCESA") && this._vistaCambiata(t, ginocchio)) {
       this.resetCalibration("VISTA CAMBIATA: resta fermo un secondo");
       return ginocchio;
     }
@@ -321,8 +326,14 @@ export class SquatEngine {
     this.calibBuffer = [];
   }
 
+  /** Vero mentre si e' scesi in uno squat, non mentre ci si gira o ci si sistema. */
+  get accovacciato() {
+    return (this.state === "DISCESA" || this.state === "RISALITA") && this.calo >= CALO_IN_PIEDI;
+  }
+
   _vistaCambiata(t, ginocchio) {
-    if (this.profilo === this.baseline.profilo || ginocchio < this.baseline.ginocchio - 12) {
+    if (this.profilo === this.baseline.profilo ||
+        (ginocchio < this.baseline.ginocchio - 12 && this.calo >= CALO_IN_PIEDI)) {
       this.cambioVistaDa = null;
       return false;
     }
@@ -431,10 +442,14 @@ export class SquatEngine {
     return coda.length === n ? median(coda) : null;
   }
 
-  _misura(schiena, valgo, piedi, lati, corpo) {
-    // Quanto e' sceso il bacino, in lunghezze della gamba: nell'immagine e rispetto al piede a terra
+  /** Quanto e' sceso il bacino, in lunghezze della gamba: nell'immagine e rispetto al piede a terra. */
+  _calo(corpo) {
     const { anca, gamba } = this.baseline;
-    const calo = this._stabile("calo", Math.min(corpo.anca - anca, gamba - (corpo.piede - corpo.anca)) / (gamba + 1e-6));
+    return Math.min(corpo.anca - anca, gamba - (corpo.piede - corpo.anca)) / (gamba + 1e-6);
+  }
+
+  _misura(schiena, valgo, piedi, lati, corpo) {
+    const calo = this._stabile("calo", this._calo(corpo));
     if (calo !== null) this.maxCalo = Math.max(this.maxCalo, calo);
     if (corpo.collo !== null) this.colli.push(corpo.collo);
     const alzate = lati.filter((i) => i in piedi && i in this.baseline.talloni)
