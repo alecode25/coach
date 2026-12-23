@@ -1,5 +1,7 @@
 // Disegno sul video. Di fronte lo scheletro, di profilo solo la curva della schiena e la gamba fino al piede.
 // Quando ci si gira e' la stessa figura che si trasforma: i due fianchi si chiudono nella schiena, le due gambe in una.
+import { ALTEZZE } from "./sagoma.js";
+
 const ORECCHIE = [7, 8], SPALLE = [11, 12];
 const GAMBE = [[23, 25, 27, 29, 31], [24, 26, 28, 30, 32]]; // anca, ginocchio, caviglia, tallone, punta
 const OSSA = [[0, 1], [1, 2], [2, 3], [2, 4], [3, 4]]; // tratti di una gamba
@@ -55,8 +57,8 @@ export class Scheletro {
     this.diversaDa = null;
   }
 
-  /** lm: posa da mostrare o null; seguita: la persona e' ancora confermata; lato: gamba piu' visibile; schiena: vedi schiena.js. */
-  disegna(t, lm, seguita, lato, schiena) {
+  /** lm: posa da mostrare o null; seguita: la persona e' ancora confermata; lato: gamba piu' visibile; sagoma: vedi sagoma.js. */
+  disegna(t, lm, seguita, lato, sagoma) {
     this.pulisci();
     const dt = Math.min(0.1, t - this.t);
     this.t = t;
@@ -68,7 +70,7 @@ export class Scheletro {
     this.quota = verso(this.quota, this.profilo ? 1 : 0, dt / PASSAGGIO);
     this.lato = verso(this.lato, lato, dt / APPARE);
     const w = this.canvas.width, h = this.canvas.height;
-    this._figura(lm, w, h, dolce(this.quota), this.quota > 0 ? schiena.curva(t, lm, w, h) : null);
+    this._figura(lm, w, h, dolce(this.quota), this.quota > 0 ? sagoma.curva(t, lm, w, h) : null);
   }
 
   /** k: 0 = di fronte, 1 = di profilo. Finche' la curva non e' misurata la schiena e' una linea dritta e bianca. */
@@ -76,17 +78,19 @@ export class Scheletro {
     const { ctx, visti, lato } = this, s = Math.max(w, h) / 1280, misurata = curva?.alfa ?? 0;
     const punto = (i) => [lm[i].x * w, lm[i].y * h], medio = ([a, b]) => misto(punto(a), punto(b), 0.5);
     const gambe = GAMBE.map((g) => g.map(punto)), una = gambe[0].map((p, j) => misto(p, gambe[1][j], lato));
-    const spalle = medio(SPALLE);
-    const schiena = [medio(ORECCHIE), spalle, misto(spalle, una[0], 0.55), una[0]]
-      .map((p, j) => (curva ? misto(p, curva.punti[j], misurata) : p));
-    una[0] = schiena[3]; // la gamba parte da dove finisce la schiena: una linea unica dalla testa al piede
+    const spalle = medio(SPALLE), anche = misto(gambe[0][0], gambe[1][0], 0.5);
+    // Dalla testa all'anca, dove comincia la gamba: una linea unica fino al piede
+    const schiena = [medio(ORECCHIE), ...ALTEZZE.map((x, j) => {
+      const p = misto(spalle, anche, x);
+      return curva ? misto(p, curva.punti[j], misurata) : p;
+    }), una[0]];
 
     // Ogni lato del corpo va verso il disegno di profilo; quello coperto intanto svanisce.
     // Di profilo niente soglie di visibilita': accenderebbero e spegnerebbero pezzi di gamba
     const lati = [0, 1].map((q) => {
       const spalla = punto(SPALLE[q]), anca = gambe[q][0];
       return {
-        fianco: [0, 1 / 3, 2 / 3, 1].map((x, j) => misto(misto(spalla, anca, x), schiena[j], k)),
+        fianco: schiena.map((p, j) => misto(misto(spalla, anca, j / (schiena.length - 1)), p, k)),
         gamba: gambe[q].map((p, j) => misto(p, una[j], k)),
         forza: 1 - k + k * Math.min(1, 2 * (q ? lato : 1 - lato)),
         spalla: visti[SPALLE[q]],
@@ -99,8 +103,9 @@ export class Scheletro {
       if (alfa <= 0) return;
       ctx.globalAlpha = alfa;
       ctx.beginPath(); ctx.moveTo(...p[0]);
-      if (p.length === 2) ctx.lineTo(...p[1]);
-      else { ctx.quadraticCurveTo(...p[1], ...misto(p[1], p[2], 0.5)); ctx.quadraticCurveTo(...p[2], ...p[3]); }
+      for (let i = 1; i < p.length - 2; i++) ctx.quadraticCurveTo(...p[i], ...misto(p[i], p[i + 1], 0.5));
+      if (p.length > 2) ctx.quadraticCurveTo(...p.at(-2), ...p.at(-1));
+      else ctx.lineTo(...p[1]);
       ctx.stroke();
     };
     const [a, b] = lati;

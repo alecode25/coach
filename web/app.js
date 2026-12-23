@@ -3,7 +3,6 @@ import { parla, zitto, sblocca, preparaVoce, accendiVoce, voceAttiva, scegliVoce
 import { attivaVetro } from "./vetro.js";
 import { Guardiano, Annunci } from "./persona.js";
 import { LIMITI, Percorso, leggiObiettivo, salvaObiettivo, durata, orologio } from "./obiettivo.js";
-import { Schiena } from "./schiena.js";
 import { Sagoma } from "./sagoma.js";
 import { Scheletro } from "./scheletro.js";
 import { caricaPosa, caricaOggetti, anticipa, suProgresso, guardaPosa, istante, nero } from "./modelli.js";
@@ -103,7 +102,7 @@ function disegnaCasa() {
 
 function scaricaCsv() {
   const colonne = ["timestamp", "rep", "min_knee_angle", "hip_knee_diff_m", "max_heel_lift_m",
-    "min_knee_ratio", "torso_excess_deg", "esito", "serie", "curvatura_schiena_deg", "testa_in_avanti_deg", "sporgenza_schiena", "ginocchio_punta", "ginocchio_lato"];
+    "min_knee_ratio", "torso_excess_deg", "esito", "serie", "testa_in_avanti_deg", "sporgenza_schiena", "ginocchio_punta", "ginocchio_lato"];
   const righe = [colonne.join(","), ...log.map((r) => colonne.map((c) => JSON.stringify(r[c] ?? "")).join(","))];
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([righe.join("\n")], { type: "text/csv" }));
@@ -117,7 +116,7 @@ let pose = null, oggetti = null, motore = null, percorso = null, attivo = false,
 let evento = null; // cosa succede dopo la ripetizione appena contata
 let completo = false; // ultima ripetizione dell'ultima serie fatta
 const guardiano = new Guardiano(), annunci = new Annunci();
-const schiena = new Schiena((gradi) => motore?.curvaSchiena(gradi)), scheletro = new Scheletro(canvas), sagoma = new Sagoma();
+const scheletro = new Scheletro(canvas), sagoma = new Sagoma();
 
 function spiega(e) {
   if (!navigator.mediaDevices) return "La fotocamera funziona solo da un indirizzo https.";
@@ -169,7 +168,7 @@ async function avvia() {
   annunci.azzera(performance.now() / 1000);
   $("recupero").hidden = true;
   guardiano.azzera();
-  schiena.nuovoAllenamento();
+  sagoma.azzera();
   sospesi.length = 0;
   ultimo = { testo: "", tono: "lavoro" };
   ultimoVideoT = -1;
@@ -335,7 +334,7 @@ function iniziaRecupero(t) {
 function riparti() {
   percorso.riparti();
   motore.nuovaSerie();
-  schiena.azzera();
+  sagoma.azzera();
   annunci.azzera(performance.now() / 1000);
   $("numero").textContent = 0;
   $("recupero").hidden = true;
@@ -371,8 +370,8 @@ function ciclo() {
 
   const t = performance.now() / 1000;
   const inMovimento = motore.state === "DISCESA" || motore.state === "RISALITA";
-  // Anche in calibrazione e prima di sapere la vista: chi parte subito viene giudicato dopo
-  const daLeggere = (motore.profilo || guardiano.inAttesa) && motore.state !== "IDLE";
+  // Anche prima di sapere la vista, per giudicare chi parte subito, e gia' mentre ci si gira, per avere la linea pronta
+  const daLeggere = motore.profilo || scheletro.profilo || guardiano.inAttesa;
   const ris = guardaPosa(pose, video, (maschera, lm) => (daLeggere ? sagoma.leggi(t, maschera, lm) : null));
   let { lm2d } = ris;
   const { lm3d, extra: sporge } = ris;
@@ -387,7 +386,6 @@ function ciclo() {
   if (valida) {
     for (const f of sospesi.splice(0)) if (evento !== "serie" && evento !== "fine") motore.update(...f);
     scheletro.aggiornaVista(t, motore);
-    if (motore.profilo || scheletro.profilo) schiena.guarda(t, video, lm2d); // gia' mentre ci si gira: la curva e' pronta prima
     if (motore.state === "DISCESA" || motore.state === "RISALITA") { // durante il movimento resta l'ultimo giudizio
       testo = ultimo.testo;
       tono = ultimo.tono;
@@ -402,7 +400,7 @@ function ciclo() {
   const manca = guardiano.manca(t, lm2d, valida), daDire = annunci.aggiorna(t, manca);
   mostraAvviso(manca);
   if (daDire) parla(...FRASI_AVVISI[daDire]);
-  scheletro.disegna(t, lm2d, guardiano.confermata, motore.lato, schiena); // niente finche' non e' sicuro che sia una persona
+  scheletro.disegna(t, lm2d, guardiano.confermata, motore.lato, sagoma); // niente finche' non e' sicuro che sia una persona
   stato(testo, tono);
   $("numero").textContent = motore.repCount;
   const cosa = evento;

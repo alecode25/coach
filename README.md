@@ -17,13 +17,13 @@ registrate si può usare quella del dispositivo.
 
 Prima di contare, l'app controlla che la posa sia di una persona intera e non di un animale o di un mobile:
 punti del corpo ben visibili (`web/persona.js`) e conferma del rilevatore di oggetti EfficientDet-Lite0.
-I modelli (circa 32 MB) si scaricano all'apertura della pagina, una volta sola, tranne con il risparmio dati attivo.
+I modelli (circa 16 MB) si scaricano all'apertura della pagina, una volta sola, tranne con il risparmio dati attivo.
 
-Di profilo un secondo modello (YOLOv8n-pose, 4 punti da testa a bacino, `web/schiena.js`) segue la curva della schiena:
-sul video si vedono solo la schiena e la gamba fino al piede (`web/scheletro.js`), e l'app salva nel CSV `curvatura_schiena_deg`, cioè quanti gradi si è piegata rispetto a quando si sta in piedi.
-Per ora è solo una misura e non cambia il giudizio. Di fronte il modello non viene usato.
+Di profilo sul video si vedono solo la schiena e la gamba fino al piede (`web/scheletro.js`), di fronte lo scheletro intero.
+La linea della schiena segue il contorno della sagoma che MediaPipe calcola insieme alla posa (`web/sagoma.js`), letto circa 10 volte al secondo e solo di profilo.
+Con le braccia lungo i fianchi segue il braccio, se copre la schiena.
 
-L'esito "Schiena curva" viene invece dal contorno della sagoma di MediaPipe (`web/sagoma.js`), sempre solo di profilo:
+Dallo stesso contorno viene l'esito "Schiena curva":
 quanto la schiena sporge in media oltre la retta tra spalle e vita (`sporgenza_schiena` nel CSV, `SOGLIA_SPORGENZA` in `web/engine.js`).
 La soglia viene dai video di due persone, una sola delle quali con la schiena curva: è provvisoria. Zaini e maglie molto larghe possono falsarla.
 
@@ -33,14 +33,6 @@ Una ripetizione conta solo se scende anche il bacino: alzare un piede o un ginoc
 
 Di fronte la profondità si legge da quanto scende il bacino, perché MediaPipe da davanti può sbagliare l'angolo del ginocchio di oltre 50 gradi.
 Le ginocchia si giudicano una per una rispetto alla punta del piede. La soglia viene da pochi video di due persone: è provvisoria.
-
-Dopo un nuovo training del modello della schiena:
-
-```
-yolo export model=best.pt format=onnx imgsz=416 opset=17
-```
-
-Copiare il file in `web/modelli/` con un numero nuovo (`schiena-2.onnx`) e aggiornare `MODELLO` in `web/schiena.js`.
 
 L'allenamento può essere a serie (ripetizioni e recupero a scelta, `web/obiettivo.js`) o libero, con profondità
 "mezzo squat" o "parallelo". Se gli errori sono più d'uno la voce dice solo il più importante; nel CSV restano tutti.
