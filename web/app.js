@@ -4,8 +4,9 @@ import { attivaVetro } from "./vetro.js";
 import { Guardiano, Annunci } from "./persona.js";
 import { LIMITI, Percorso, leggiObiettivo, salvaObiettivo, durata, orologio } from "./obiettivo.js";
 import { Schiena } from "./schiena.js";
+import { Sagoma } from "./sagoma.js";
 import { Scheletro } from "./scheletro.js";
-import { caricaPosa, caricaOggetti, anticipa, suProgresso, istante, nero } from "./modelli.js";
+import { caricaPosa, caricaOggetti, anticipa, suProgresso, guardaPosa, istante, nero } from "./modelli.js";
 
 const $ = (id) => document.getElementById(id);
 const video = $("video"), canvas = $("canvas");
@@ -102,7 +103,7 @@ function disegnaCasa() {
 
 function scaricaCsv() {
   const colonne = ["timestamp", "rep", "min_knee_angle", "hip_knee_diff_m", "max_heel_lift_m",
-    "min_knee_ratio", "torso_excess_deg", "esito", "serie", "curvatura_schiena_deg", "testa_in_avanti_deg", "ginocchio_punta", "ginocchio_lato"];
+    "min_knee_ratio", "torso_excess_deg", "esito", "serie", "curvatura_schiena_deg", "testa_in_avanti_deg", "sporgenza_schiena", "ginocchio_punta", "ginocchio_lato"];
   const righe = [colonne.join(","), ...log.map((r) => colonne.map((c) => JSON.stringify(r[c] ?? "")).join(","))];
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([righe.join("\n")], { type: "text/csv" }));
@@ -116,7 +117,7 @@ let pose = null, oggetti = null, motore = null, percorso = null, attivo = false,
 let evento = null; // cosa succede dopo la ripetizione appena contata
 let completo = false; // ultima ripetizione dell'ultima serie fatta
 const guardiano = new Guardiano(), annunci = new Annunci();
-const schiena = new Schiena((gradi) => motore?.curvaSchiena(gradi)), scheletro = new Scheletro(canvas);
+const schiena = new Schiena((gradi) => motore?.curvaSchiena(gradi)), scheletro = new Scheletro(canvas), sagoma = new Sagoma();
 
 function spiega(e) {
   if (!navigator.mediaDevices) return "La fotocamera funziona solo da un indirizzo https.";
@@ -267,13 +268,13 @@ function verifica(t, lm) {
   if (!guardiano.controlla(t, lm, trovati)) return true;
   // Un fotogramma nero fa dimenticare la posa sbagliata, il secondo mostra solo la persona, se c'e'
   const tela = nero(w, h);
-  pose.detectForVideo(tela, istante());
+  guardaPosa(pose, tela);
   const p = trovati.filter((o) => o.nome === "person").sort((a, b) => b.punteggio - a.punteggio)[0];
   if (p) {
     const x = Math.max(0, p.x - 0.03) * w, y = Math.max(0, p.y - 0.03) * h;
     const l = Math.min(w - x, (p.w + 0.06) * w), a = Math.min(h - y, (p.h + 0.06) * h);
     tela.getContext("2d").drawImage(video, x, y, l, a, x, y, l, a);
-    pose.detectForVideo(tela, istante());
+    guardaPosa(pose, tela);
   }
   return false;
 }
@@ -369,16 +370,18 @@ function ciclo() {
   }
 
   const t = performance.now() / 1000;
-  const ris = pose.detectForVideo(video, istante());
-  let lm2d = ris.landmarks[0];
-  const lm3d = ris.worldLandmarks[0];
   const inMovimento = motore.state === "DISCESA" || motore.state === "RISALITA";
+  // Anche in calibrazione e prima di sapere la vista: chi parte subito viene giudicato dopo
+  const daLeggere = (motore.profilo || guardiano.inAttesa) && motore.state !== "IDLE";
+  const ris = guardaPosa(pose, video, (maschera, lm) => (daLeggere ? sagoma.leggi(t, maschera, lm) : null));
+  let { lm2d } = ris;
+  const { lm3d, extra: sporge } = ris;
   if (lm2d && oggetti?.detectForVideo && guardiano.serveControllo(t, inMovimento) && !verifica(t, lm2d)) lm2d = null;
 
   let testo = "", tono = "avviso"; // senza una persona parla l'avviso, non lo stato
   const valida = guardiano.aggiorna(t, lm2d, Boolean(oggetti));
   // I fotogrammi visti prima della conferma servono comunque alla calibrazione
-  if (valida || guardiano.inAttesa) sospesi.push([t, lm3d, lm2d, video.videoWidth / video.videoHeight]);
+  if (valida || guardiano.inAttesa) sospesi.push([t, lm3d, lm2d, video.videoWidth / video.videoHeight, sporge]);
   else sospesi.length = 0;
   if (sospesi.length > 90) sospesi.shift();
   if (valida) {

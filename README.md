@@ -23,6 +23,10 @@ Di profilo un secondo modello (YOLOv8n-pose, 4 punti da testa a bacino, `web/sch
 sul video si vedono solo la schiena e la gamba fino al piede (`web/scheletro.js`), e l'app salva nel CSV `curvatura_schiena_deg`, cioè quanti gradi si è piegata rispetto a quando si sta in piedi.
 Per ora è solo una misura e non cambia il giudizio. Di fronte il modello non viene usato.
 
+L'esito "Schiena curva" viene invece dal contorno della sagoma di MediaPipe (`web/sagoma.js`), sempre solo di profilo:
+quanto la schiena sporge in media oltre la retta tra spalle e vita (`sporgenza_schiena` nel CSV, `SOGLIA_SPORGENZA` in `web/engine.js`).
+La soglia viene dai video di due persone, una sola delle quali con la schiena curva: è provvisoria. Zaini e maglie molto larghe possono falsarla.
+
 Sempre di profilo si controlla la testa: se per almeno un terzo della ripetizione è piegata in avanti oltre 15 gradi rispetto a quando si sta in piedi,
 l'esito è "Testa troppo bassa" (`testa_in_avanti_deg` nel CSV, `SOGLIA_COLLO_DEG` in `web/engine.js`).
 Una ripetizione conta solo se scende anche il bacino: alzare un piede o un ginocchio non vale, né di profilo né di fronte.

@@ -73,10 +73,13 @@ const SOGLIA_VALGO = 0.82;
 // Dai video veri: squat giusti tra -0.02 e -0.08, ginocchio che cede tra -0.19 e -0.23
 const SOGLIA_GINOCCHIO = -0.13;
 const PIEDE = 0.2; // dalla caviglia alla punta, in lunghezze della gamba
-const GINOCCHIO_VISIBILE = { calo: 0.15, rotazione: 35 }; // da quanto si e' scesi, e fino a che rotazione del corpo
+const ROTAZIONE_GINOCCHIO = 35; // gradi: oltre, le ginocchia non si giudicano
+const SCESO = 0.15; // lunghezze della gamba: da qui in giu' si giudicano ginocchia e schiena
 const SOGLIA_SCHIENA_DEG = 8.0;
 // Testa e collo piegati in avanti rispetto al busto, in piu' di quando si sta in piedi. Chi guarda avanti scende sotto zero
 const SOGLIA_COLLO_DEG = 15;
+// Schiena curva: sporgenza media del contorno (sagoma.js), in lunghezze del busto. Dai video veri: dritta fino a 0.006, curva da 0.019
+const SOGLIA_SPORGENZA = 0.013;
 const COLLO_IN_PIEDI = [0, 20]; // chi si calibra guardando in basso non sposta il riferimento oltre questi valori
 const MUSO_MINIMO = 0.09; // naso-orecchie rispetto al busto: sotto, il viso e' girato verso la fotocamera
 // Se una gamba si piega e il bacino non scende e' un piede alzato. Negli squat veri il calo e' almeno quello previsto dal ginocchio
@@ -90,6 +93,7 @@ const FRASI_ERRORI = {
   "POCO PROFONDO": "Scendi di più",
   "TALLONI SOLLEVATI": "Tieni i talloni a terra",
   "GINOCCHIA IN DENTRO": "Spingi le ginocchia in fuori",
+  "SCHIENA CURVA": "Tieni il petto più alto, schiena più dritta",
   "SCHIENA TROPPO INCLINATA": "Tieni il petto più alto, schiena più dritta",
   "TESTA TROPPO BASSA": "Tieni la testa in linea con la schiena",
 };
@@ -99,12 +103,13 @@ const CLIP_ERRORI = {
   "POCO PROFONDO": "profondo",
   "TALLONI SOLLEVATI": "talloni",
   "GINOCCHIA IN DENTRO": "ginocchia",
+  "SCHIENA CURVA": "schiena",
   "SCHIENA TROPPO INCLINATA": "schiena",
   "TESTA TROPPO BASSA": "testa",
 };
 
 // Se gli errori sono piu' d'uno si dice solo il primo di questa lista: prima la sicurezza
-const PRIORITA = ["SCHIENA TROPPO INCLINATA", "TESTA TROPPO BASSA", "GINOCCHIA IN DENTRO", "TALLONI SOLLEVATI", "POCO PROFONDO"];
+const PRIORITA = ["SCHIENA CURVA", "SCHIENA TROPPO INCLINATA", "TESTA TROPPO BASSA", "GINOCCHIA IN DENTRO", "TALLONI SOLLEVATI", "POCO PROFONDO"];
 
 // Tono del messaggio: l'interfaccia decide i colori
 const TONI = { calibra: "calibra", ok: "ok", errore: "errore", avviso: "avviso", lavoro: "lavoro" };
@@ -172,8 +177,9 @@ export class SquatEngine {
     }
   }
 
-  /** t in secondi; lm3d: world landmarks {x,y,z}; lm2d: landmark immagine {x,y,visibility}; aspect = larghezza/altezza. */
-  update(t, lm3d, lm2d, aspect) {
+  /** t in secondi; lm3d: world landmarks {x,y,z}; lm2d: landmark immagine {x,y,visibility}; aspect = larghezza/altezza;
+   *  sporge: quanto sporge la schiena in questo fotogramma (sagoma.js), null se non letta. */
+  update(t, lm3d, lm2d, aspect, sporge = null) {
     // Persona persa per piu di un secondo
     if (this.ultimoT !== null && t - this.ultimoT > 1.0) {
       this.filtri.clear();
@@ -219,7 +225,8 @@ export class SquatEngine {
       anca: (p2[23][1] + p2[24][1]) / 2,
       piede: Math.max(p2[27][1], p2[28][1]), // quello a terra, se l'altro e' alzato
       spalle: norm(sub(p2[11], p2[12])),
-      ginocchia: this.profilo || this.rotazione > GINOCCHIO_VISIBILE.rotazione ? [] : this._ginocchia(p2, vis, lm2d),
+      sporge: this.profilo ? sporge : null,
+      ginocchia: this.profilo || this.rotazione > ROTAZIONE_GINOCCHIO ? [] : this._ginocchia(p2, vis, lm2d),
       collo: this.profilo ? this._collo(p2, guardaASinistra(lm2d)) : null,
     };
 
@@ -452,6 +459,7 @@ export class SquatEngine {
     this.maxCalo = 0;
     this.colli = [];
     this.ginocchia = [[], []];
+    this.sporgenze = [];
     this.ultimi = { tallone: [], valgo: [], schiena: [], calo: [] };
     this.curveRep = [];
     this.curvaBase = this.curveInPiedi.length >= 3 ? median(this.curveInPiedi) : null;
@@ -521,7 +529,8 @@ export class SquatEngine {
     const calo = this._stabile("calo", this._calo(corpo));
     // Solo vicino al punto piu' basso: se il ginocchio si piega in un momento e il bacino scende in un altro, non e' uno squat
     if (calo !== null && ginocchio < this.minKneeAngle + 10) this.maxCalo = Math.max(this.maxCalo, calo);
-    if (calo > GINOCCHIO_VISIBILE.calo) {
+    if (calo > SCESO) {
+      if (corpo.sporge !== null) this.sporgenze.push(corpo.sporge);
       // Un ginocchio piegato sporge in avanti: in linea col piede deve andare in fuori quanto la punta, in proporzione
       const avanti = 0.5 * Math.sqrt(1 - (1 - calo) ** 2) / PIEDE;
       for (const [i, fuori, punta] of corpo.ginocchia) this.ginocchia[i].push((fuori - avanti * punta) / this.baseline.gamba);
@@ -600,6 +609,8 @@ export class SquatEngine {
     const dentro = this._ginocchioInDentro();
     if (this.minKneeAnkleRatio < SOGLIA_VALGO || dentro?.valore < SOGLIA_GINOCCHIO) errori.push("GINOCCHIA IN DENTRO");
     if (this.maxTorsoLeanExcess > SOGLIA_SCHIENA_DEG) errori.push("SCHIENA TROPPO INCLINATA");
+    const sporge = this.sporgenze.length < 3 ? null : median(this.sporgenze);
+    if (sporge > SOGLIA_SPORGENZA) errori.push("SCHIENA CURVA");
     const collo = this._colloRep();
     if (collo > SOGLIA_COLLO_DEG) errori.push("TESTA TROPPO BASSA");
 
@@ -623,6 +634,7 @@ export class SquatEngine {
       esito,
       ...(curvatura === null ? {} : { curvatura_schiena_deg: +curvatura.toFixed(1) }),
       ...(collo === null ? {} : { testa_in_avanti_deg: +collo.toFixed(1) }),
+      ...(sporge === null ? {} : { sporgenza_schiena: +sporge.toFixed(3) }),
       ...(dentro === null ? {} : { ginocchio_punta: +dentro.valore.toFixed(3), ginocchio_lato: dentro.lato }),
     });
   }

@@ -42,6 +42,16 @@ function caricaMotore() {
 
 const conRipiego = (crea) => crea("GPU").catch(() => crea("CPU"));
 
+/** Posa di un'immagine: { lm2d, lm3d, extra }. La sagoma vale solo dentro usa(sagoma, lm2d), il cui risultato torna in extra. */
+export function guardaPosa(p, immagine, usa = () => null) {
+  let esito = {};
+  p.detectForVideo(immagine, istante(), (r) => {
+    const lm2d = r.landmarks[0];
+    esito = { lm2d, lm3d: r.worldLandmarks[0], extra: lm2d ? usa(r.segmentationMasks?.[0], lm2d) : null };
+  });
+  return esito;
+}
+
 export function caricaPosa() {
   posa ??= (async () => {
     const dati = scarica(POSA, (p) => { quota = p; avvisa(p); });
@@ -55,8 +65,9 @@ export function caricaPosa() {
       minPoseDetectionConfidence: 0.7,
       minPosePresenceConfidence: 0.6,
       minTrackingConfidence: 0.6,
+      outputSegmentationMasks: true, // per la schiena di profilo (sagoma.js)
     }));
-    p.detectForVideo(nero(), istante()); // il primo fotogramma e' lento: meglio adesso
+    guardaPosa(p, nero()); // il primo fotogramma e' lento: meglio adesso
     return p;
   })().catch((e) => { posa = null; quota = 0; throw e; });
   return posa;
