@@ -20,7 +20,7 @@ punti del corpo ben visibili (`web/persona.js`) e conferma del rilevatore di ogg
 I modelli (circa 32 MB) si scaricano all'apertura della pagina, una volta sola, tranne con il risparmio dati attivo.
 
 Di profilo un secondo modello (YOLOv8n-pose, 4 punti da testa a bacino, `web/schiena.js`) segue la curva della schiena:
-la disegna sul video e salva nel CSV `curvatura_schiena_deg`, cioè quanti gradi si è piegata rispetto a quando si sta in piedi.
+sul video si vedono solo la schiena e la gamba fino al piede (`web/scheletro.js`), e l'app salva nel CSV `curvatura_schiena_deg`, cioè quanti gradi si è piegata rispetto a quando si sta in piedi.
 Per ora è solo una misura e non cambia il giudizio. Di fronte il modello non viene usato. Dopo un nuovo training:
 
 ```

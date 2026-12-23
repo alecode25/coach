@@ -6,7 +6,8 @@ export const LATO = 416; // pixel dell'immagine quadrata letta dal modello
 
 const CONFIDENZA = 0.4;
 const OGNI = 0.1;    // secondi tra due misure; di piu' se il dispositivo e' lento
-const DURA = 0.5;    // secondi in cui l'ultima misura resta disegnata
+const TIENI = 2.5;   // secondi senza misure prima che la linea svanisca: un telefono lento ne fa anche una al secondo
+const SVANISCE = 0.3, SCIVOLA = 0.12; // secondi per apparire o sparire, e per raggiungere una misura nuova
 const LONTANO = 0.6; // scarto massimo da spalle e anche di MediaPipe, in lunghezze del busto
 const CORPO = [0, 7, 8, 11, 12, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32];
 
@@ -67,7 +68,10 @@ export class Schiena {
   }
 
   azzera() {
-    this.ultima = null; // { t, relativi }
+    this.ultima = null;   // { t, relativi }
+    this.mostrata = null; // punti disegnati, in viaggio verso l'ultima misura
+    this.alfa = 0;
+    this.tCurva = -Infinity;
     if (this.richiesta) this.richiesta.annullata = true;
   }
 
@@ -125,8 +129,14 @@ export class Schiena {
     this.misura(piega(veri, guardaASinistra(r.lm)));
   }
 
-  /** I 4 punti in pixel sulla posa attuale, o null se l'ultima misura e' vecchia. */
-  punti(t, lm, w, h) {
-    return this.ultima && t - this.ultima.t < DURA ? sgancia(this.ultima.relativi, lm, w, h) : null;
+  /** Curva da disegnare sulla posa attuale: { punti in pixel, alfa }, o null. Appare, si muove e svanisce senza scatti. */
+  curva(t, lm, w, h) {
+    const dt = Math.min(0.1, t - this.tCurva), viva = this.ultima && t - this.ultima.t < TIENI;
+    this.tCurva = t;
+    this.alfa = Math.min(1, Math.max(0, this.alfa + (viva ? dt : -dt) / SVANISCE));
+    if (!this.alfa) { this.mostrata = null; return null; }
+    const k = 1 - Math.exp(-dt / SCIVOLA), meta = this.ultima.relativi;
+    this.mostrata = (this.mostrata ?? meta).map((p, i) => p.map((v, j) => v + k * (meta[i][j] - v)));
+    return { punti: sgancia(this.mostrata, lm, w, h), alfa: this.alfa };
   }
 }

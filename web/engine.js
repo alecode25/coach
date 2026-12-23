@@ -206,7 +206,7 @@ export class SquatEngine {
 
   /** Piega lombare in gradi, letta a parte (schiena.js). Conta solo di profilo, e solo rispetto a quando si sta in piedi. */
   curvaSchiena(gradi) {
-    if (!this.profilo) return;
+    if (!(this.baseline ?? this).profilo) return;
     if (this.state === "DISCESA" || this.state === "RISALITA") {
       this.curveRep.push(gradi);
     } else if (this.ginocchio > 150) {
