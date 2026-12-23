@@ -1,7 +1,7 @@
 // App: prima la rete, poi la cache (gli aggiornamenti arrivano subito, offline funziona).
-// MediaPipe e modello: indirizzi con versione fissa, quindi prima la cache.
-const APP = "squat-app-v5", MODELLI = "squat-modelli-v1";
-const FILE = ["./", "style.css", "app.js", "engine.js", "voce.js", "vetro.js", "persona.js", "obiettivo.js", "modelli.js", "manifest.webmanifest",
+// MediaPipe, ONNX Runtime e modelli: indirizzi con versione fissa, quindi prima la cache.
+const APP = "squat-app-v6", MODELLI = "squat-modelli-v1";
+const FILE = ["./", "style.css", "app.js", "engine.js", "voce.js", "vetro.js", "persona.js", "obiettivo.js", "modelli.js", "schiena.js", "schiena-worker.js", "manifest.webmanifest",
   "fonts/sofia.woff2", "icons/icon-192.png",
   "voci/serena.mp3", "voci/serena.json", "voci/serena-guida.mp3", "voci/serena-guida.json"];
 
@@ -37,7 +37,8 @@ async function primaRete(req) {
 self.addEventListener("fetch", (e) => {
   if (e.request.method !== "GET") return;
   const u = new URL(e.request.url);
-  if (u.origin === location.origin) e.respondWith(primaRete(e.request));
+  if (u.origin === location.origin) e.respondWith(u.pathname.includes("/modelli/") ? primaCache(u.href) : primaRete(e.request));
   else if (u.href.startsWith("https://cdn.jsdelivr.net/npm/@mediapipe/") ||
+           u.href.startsWith("https://cdn.jsdelivr.net/npm/onnxruntime-web@") ||
            u.href.startsWith("https://storage.googleapis.com/mediapipe-models/")) e.respondWith(primaCache(u.href));
 });

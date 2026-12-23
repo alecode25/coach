@@ -111,6 +111,7 @@ export class SquatEngine {
     this.passati = []; // misure di chi e' gia' partito prima della calibrazione
     this.baseline = null;
     this.piccoRiposo = 0; // angolo massimo da quando e' in attesa
+    this.curveInPiedi = []; // ultime curvature della schiena da fermo, solo di profilo
     this.cambioVistaDa = null;
     this.feedbackText = testo;
     this.feedbackTono = TONI.calibra;
@@ -174,6 +175,7 @@ export class SquatEngine {
     const lati = this.profilo ? [this.lato] : [0, 1];
 
     const ginocchio = mean(lati.map((i) => angle3d(p3[ANCA[i]], p3[GINOCCHIO[i]], p3[CAVIGLIA[i]])));
+    this.ginocchio = ginocchio;
     const media = (g) => meanVec(lati.map((i) => p3[g[i]]));
     const anche = media(ANCA), spalle = media(SPALLA);
     const schiena = angle3d(spalle, anche, [anche[0], anche[1] - 1, anche[2]]);
@@ -200,6 +202,24 @@ export class SquatEngine {
     }
     this._macchinaAStati(t, ginocchio, schiena, hipKnee, valgo, piedi, lati);
     return ginocchio;
+  }
+
+  /** Piega lombare in gradi, letta a parte (schiena.js). Conta solo di profilo, e solo rispetto a quando si sta in piedi. */
+  curvaSchiena(gradi) {
+    if (!this.profilo) return;
+    if (this.state === "DISCESA" || this.state === "RISALITA") {
+      this.curveRep.push(gradi);
+    } else if (this.ginocchio > 150) {
+      this.curveInPiedi.push(gradi);
+      if (this.curveInPiedi.length > 15) this.curveInPiedi.shift();
+    }
+  }
+
+  /** Quanto si e' curvata al massimo la schiena nella ripetizione, o null se non misurata. */
+  _curvaturaRep() {
+    const c = this.curveRep;
+    if (!this.baseline.profilo || this.curvaBase === null || c.length < 3) return null;
+    return Math.max(...c.slice(2).map((_, i) => median(c.slice(i, i + 3)))) - this.curvaBase;
   }
 
   _calibra(t, ginocchio, p3, p2, piedi, valgo, misure) {
@@ -360,6 +380,8 @@ export class SquatEngine {
     this.minKneeAnkleRatio = 1.0;
     this.maxTorsoLeanExcess = 0;
     this.ultimi = { tallone: [], valgo: [], schiena: [] };
+    this.curveRep = [];
+    this.curvaBase = this.curveInPiedi.length >= 3 ? median(this.curveInPiedi) : null;
     this.feedbackText = "DISCESA...";
     this.feedbackTono = TONI.lavoro;
   }
@@ -425,6 +447,7 @@ export class SquatEngine {
     this.parla(`${this.repCount}, ${principale ? FRASI_ERRORI[principale] : "perfetto"}`,
       [`n${this.repCount}`, principale ? CLIP_ERRORI[principale] : `perfetto${1 + (this.repCount % 3)}`]);
 
+    const curvatura = this._curvaturaRep(); // per ora solo registrata: manca una soglia provata su schiene curve
     this.salva({
       timestamp: Math.round(Date.now() / 10) / 100,
       rep: this.repCount,
@@ -434,6 +457,7 @@ export class SquatEngine {
       min_knee_ratio: +this.minKneeAnkleRatio.toFixed(2),
       torso_excess_deg: +this.maxTorsoLeanExcess.toFixed(1),
       esito,
+      ...(curvatura === null ? {} : { curvatura_schiena_deg: +curvatura.toFixed(1) }),
     });
   }
 }

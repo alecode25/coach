@@ -1,4 +1,6 @@
 // Caricamento dei modelli MediaPipe: parte in anticipo e in parallelo, cosi' al tocco e' gia' pronto.
+import { MODELLO, ORT } from "./schiena.js";
+
 const CDN = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21";
 const BASE = "https://storage.googleapis.com/mediapipe-models";
 const POSA = `${BASE}/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task`;
@@ -78,6 +80,12 @@ export function caricaOggetti() {
   return oggetti;
 }
 
+/** Mette in cache il modello della schiena senza avviarlo: serve solo a chi si allena di profilo. */
+async function scaricaSchiena() {
+  if (!navigator.serviceWorker?.controller) return; // senza service worker non resterebbe salvato
+  for (const url of [MODELLO, `${ORT}/ort.wasm.bundle.min.mjs`, `${ORT}/ort-wasm-simd-threaded.wasm`]) await scarica(url);
+}
+
 // MediaPipe rifiuta istanti uguali o precedenti, e alcuni browser arrotondano l'orologio al millisecondo
 let ultimo = 0;
 export const istante = () => (ultimo = Math.max(ultimo + 1, performance.now()));
@@ -100,4 +108,5 @@ export async function anticipa() {
   }
   await caricaPosa();
   await caricaOggetti();
+  await scaricaSchiena();
 }

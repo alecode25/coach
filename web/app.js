@@ -3,6 +3,7 @@ import { parla, zitto, sblocca, preparaVoce, accendiVoce, voceAttiva, scegliVoce
 import { attivaVetro } from "./vetro.js";
 import { Guardiano, Annunci } from "./persona.js";
 import { LIMITI, Percorso, leggiObiettivo, salvaObiettivo, durata, orologio } from "./obiettivo.js";
+import { Schiena } from "./schiena.js";
 import { caricaPosa, caricaOggetti, anticipa, suProgresso, istante, nero } from "./modelli.js";
 
 const $ = (id) => document.getElementById(id);
@@ -100,7 +101,7 @@ function disegnaCasa() {
 
 function scaricaCsv() {
   const colonne = ["timestamp", "rep", "min_knee_angle", "hip_knee_diff_m", "max_heel_lift_m",
-    "min_knee_ratio", "torso_excess_deg", "esito", "serie"];
+    "min_knee_ratio", "torso_excess_deg", "esito", "serie", "curvatura_schiena_deg"];
   const righe = [colonne.join(","), ...log.map((r) => colonne.map((c) => JSON.stringify(r[c] ?? "")).join(","))];
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([righe.join("\n")], { type: "text/csv" }));
@@ -113,16 +114,23 @@ function scaricaCsv() {
 const PUNTI = [11, 12, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32];
 const LINEE = [[11, 12], [11, 23], [12, 24], [23, 24], [23, 25], [25, 27], [27, 29], [27, 31], [29, 31],
   [24, 26], [26, 28], [28, 30], [28, 32], [30, 32]];
-function disegna(lm) {
+/** schiena: i 4 punti della curva in pixel, solo di profilo; prende il posto delle linee dritte del busto. */
+function disegna(lm, schiena = null) {
   const w = canvas.width, h = canvas.height, s = Math.max(w, h) / 1280;
   ctx.clearRect(0, 0, w, h);
   if (!lm) return;
   const ok = (i) => (lm[i].visibility ?? 0) > 0.5;
   ctx.strokeStyle = "rgb(255 255 255 / .85)"; ctx.lineWidth = 4 * s; ctx.lineCap = "round";
   for (const [a, b] of LINEE) {
+    if (schiena && b - a === 12 && a < 13) continue;
     if (ok(a) && ok(b)) {
       ctx.beginPath(); ctx.moveTo(lm[a].x * w, lm[a].y * h); ctx.lineTo(lm[b].x * w, lm[b].y * h); ctx.stroke();
     }
+  }
+  if (schiena) {
+    const [a, b, c, d] = schiena, meta = (p, q) => [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
+    ctx.strokeStyle = "#3ddbe4"; ctx.lineWidth = 7 * s; ctx.lineJoin = "round";
+    ctx.beginPath(); ctx.moveTo(...a); ctx.quadraticCurveTo(...b, ...meta(b, c)); ctx.quadraticCurveTo(...c, ...d); ctx.stroke();
   }
   ctx.fillStyle = "#3ddbe4";
   for (const i of PUNTI) {
@@ -135,6 +143,7 @@ let pose = null, oggetti = null, motore = null, percorso = null, attivo = false,
 let evento = null; // cosa succede dopo la ripetizione appena contata
 let completo = false; // ultima ripetizione dell'ultima serie fatta
 const guardiano = new Guardiano(), annunci = new Annunci();
+const schiena = new Schiena((gradi) => motore?.curvaSchiena(gradi));
 
 function spiega(e) {
   if (!navigator.mediaDevices) return "La fotocamera funziona solo da un indirizzo https.";
@@ -186,6 +195,7 @@ async function avvia() {
   annunci.azzera(performance.now() / 1000);
   $("recupero").hidden = true;
   guardiano.azzera();
+  schiena.nuovoAllenamento();
   sospesi.length = 0;
   ultimo = { testo: "", tono: "lavoro" };
   ultimoVideoT = -1;
@@ -351,6 +361,7 @@ function iniziaRecupero(t) {
 function riparti() {
   percorso.riparti();
   motore.nuovaSerie();
+  schiena.azzera();
   annunci.azzera(performance.now() / 1000);
   $("numero").textContent = 0;
   $("recupero").hidden = true;
@@ -399,6 +410,7 @@ function ciclo() {
   if (sospesi.length > 90) sospesi.shift();
   if (valida) {
     for (const f of sospesi.splice(0)) if (evento !== "serie" && evento !== "fine") motore.update(...f);
+    if (motore.profilo) schiena.guarda(t, video, lm2d);
     if (motore.state === "DISCESA" || motore.state === "RISALITA") { // durante il movimento resta l'ultimo giudizio
       testo = ultimo.testo;
       tono = ultimo.tono;
@@ -413,7 +425,8 @@ function ciclo() {
   const manca = guardiano.manca(t, lm2d, valida), daDire = annunci.aggiorna(t, manca);
   mostraAvviso(manca);
   if (daDire) parla(...FRASI_AVVISI[daDire]);
-  disegna(guardiano.confermata ? lm2d : null); // niente scheletro finche' non e' sicuro che sia una persona
+  const visto = guardiano.confermata ? lm2d : null; // niente scheletro finche' non e' sicuro che sia una persona
+  disegna(visto, visto && motore.profilo ? schiena.punti(t, visto, canvas.width, canvas.height) : null);
   stato(testo, tono);
   $("numero").textContent = motore.repCount;
   const cosa = evento;

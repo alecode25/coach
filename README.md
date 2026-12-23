@@ -17,7 +17,17 @@ registrate si può usare quella del dispositivo.
 
 Prima di contare, l'app controlla che la posa sia di una persona intera e non di un animale o di un mobile:
 punti del corpo ben visibili (`web/persona.js`) e conferma del rilevatore di oggetti EfficientDet-Lite0.
-I modelli (circa 16 MB) si scaricano all'apertura della pagina, una volta sola, tranne con il risparmio dati attivo.
+I modelli (circa 32 MB) si scaricano all'apertura della pagina, una volta sola, tranne con il risparmio dati attivo.
+
+Di profilo un secondo modello (YOLOv8n-pose, 4 punti da testa a bacino, `web/schiena.js`) segue la curva della schiena:
+la disegna sul video e salva nel CSV `curvatura_schiena_deg`, cioè quanti gradi si è piegata rispetto a quando si sta in piedi.
+Per ora è solo una misura e non cambia il giudizio. Di fronte il modello non viene usato. Dopo un nuovo training:
+
+```
+yolo export model=best.pt format=onnx imgsz=416 opset=17
+```
+
+Copiare il file in `web/modelli/` con un numero nuovo (`schiena-2.onnx`) e aggiornare `MODELLO` in `web/schiena.js`.
 
 L'allenamento può essere a serie (ripetizioni e recupero a scelta, `web/obiettivo.js`) o libero, con profondità
 "mezzo squat" o "parallelo". Se gli errori sono più d'uno la voce dice solo il più importante; nel CSV restano tutti.
