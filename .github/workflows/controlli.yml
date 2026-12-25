@@ -1,0 +1,41 @@
+# Controlli di ogni pull request verso main. Sul computer: cd test && npm ci && npm test
+name: Controlli
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: controlli-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  controllo:
+    name: ${{ matrix.nome }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      BASE: ${{ github.event.pull_request.base.sha }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - nome: Conteggio
+            comando: node --test test/conteggio.test.mjs test/schiena.test.mjs test/identita.test.mjs
+          - nome: App in Chrome
+            comando: npm ci --prefix test && node --test test/app.test.mjs
+          - nome: Offline
+            comando: npm ci --prefix test && node --test test/offline.test.mjs
+          - nome: Voci
+            comando: node --test test/voci.test.mjs
+          - nome: Niente video o file pesanti
+            comando: node strumenti/controlla_file.mjs "$BASE..HEAD"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # serve la storia: versione della cache e file di ogni commit
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: ${{ matrix.comando }}

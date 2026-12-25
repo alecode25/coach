@@ -1,0 +1,11 @@
+{
+  "private": true,
+  "type": "module",
+  "description": "Prove della webapp. Stanno qui, e non nella cartella principale, perche' Vercel pubblica solo web/ senza installare niente.",
+  "scripts": {
+    "test": "node --test"
+  },
+  "devDependencies": {
+    "puppeteer-core": "26.3.0"
+  }
+}
