@@ -34,6 +34,17 @@ export function piediVisibili(lm) {
   return PIEDI.some((p) => p.every((i) => vis(lm, i) >= VIS_CAVIGLIA && lm[i].y < 0.98 && lm[i].x > 0 && lm[i].x < 1));
 }
 
+/** Riquadro che contiene tutta la posa, in frazioni dell'immagine. */
+export function riquadro(lm) {
+  const xs = lm.map((p) => p.x), ys = lm.map((p) => p.y), x = Math.min(...xs), y = Math.min(...ys);
+  return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y };
+}
+/** Quanta parte del riquadro piu' piccolo sta nell'altro, da 0 a 1. */
+export function inComune(a, b) {
+  const l = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x), h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+  return (Math.max(0, l) * Math.max(0, h)) / (Math.min(a.w * a.h, b.w * b.h) + 1e-9);
+}
+
 /** oggetti: [{ nome, punteggio, x, y, w, h }] in frazioni dell'immagine. */
 export function giudica(lm, oggetti) {
   // Limitati all'immagine: da vicino le anche stimate finiscono sotto il bordo

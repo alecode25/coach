@@ -19,6 +19,13 @@ Prima di contare, l'app controlla che la posa sia di una persona intera e non di
 punti del corpo ben visibili (`web/persona.js`) e conferma del rilevatore di oggetti EfficientDet-Lite0.
 I modelli (circa 16 MB) si scaricano all'apertura della pagina, una volta sola, tranne con il risparmio dati attivo.
 
+Il conto è di una persona sola. Durante la calibrazione l'app legge i colori di busto, cosce e stinchi (`web/identita.js`) e poi li ricontrolla
+quando si sta in piedi. Chi esce e rientra continua da dov'era; se un altro si ferma davanti per 2 secondi si riparte da zero, dalla prima serie.
+Finché il nuovo non ha fatto uno squat, se torna chi c'era prima il conto riprende. Chi passa e basta non cambia niente.
+Il volto non viene guardato e i colori non vengono salvati: nel CSV c'è solo un numero (`persona`: 1, 2…), che ricomincia a ogni allenamento.
+Due persone vestite uguali non si distinguono, chi rientra senza felpa può sembrare un altro, e se intanto cambia la luce o si sposta il telefono il conto non si azzera.
+La soglia viene da 3 persone vere e 2 personaggi 3D: è provvisoria.
+
 Di profilo sul video si vedono solo la schiena e la gamba fino al piede (`web/scheletro.js`), di fronte lo scheletro intero.
 La linea della schiena segue il contorno della sagoma che MediaPipe calcola insieme alla posa (`web/sagoma.js`), letto circa 10 volte al secondo e solo di profilo.
 Con le braccia lungo i fianchi segue il braccio, se copre la schiena.

@@ -117,6 +117,12 @@ const PRIORITA = ["SCHIENA CURVA", "SCHIENA TROPPO INCLINATA", "TESTA TROPPO BAS
 // Tono del messaggio: l'interfaccia decide i colori
 const TONI = { calibra: "calibra", ok: "ok", errore: "errore", avviso: "avviso", lavoro: "lavoro" };
 
+/** Quanto sono ruotate anche e spalle: 0 = di fronte, 90 = di profilo. p3: punti [x, y, z] nello spazio. */
+export function gradiDiLato(p3) {
+  const [dx, , dz] = [0, 1, 2].map((k) => Math.abs(p3[23][k] - p3[24][k]) + Math.abs(p3[11][k] - p3[12][k]));
+  return (Math.atan2(dz, dx) * 180) / Math.PI;
+}
+
 /** Gradi di cui e' inclinata la linea da meta' piede alle spalle: per chi sta in piedi fa da filo a piombo.
  *  La schiena da sola non va bene: chi sta curvo la tiene inclinata anche da fermo. */
 function filoAPiombo(p2) {
@@ -176,10 +182,7 @@ export class SquatEngine {
   }
 
   _aggiornaVista(p3, vis) {
-    // Quanto sono ruotate anche e spalle: 0 = frontale, 90 = profilo
-    const dx = Math.abs(p3[23][0] - p3[24][0]) + Math.abs(p3[11][0] - p3[12][0]);
-    const dz = Math.abs(p3[23][2] - p3[24][2]) + Math.abs(p3[11][2] - p3[12][2]);
-    this.rotazione = (Math.atan2(dz, dx) * 180) / Math.PI;
+    this.rotazione = gradiDiLato(p3);
     // Due soglie diverse, per non saltare avanti e indietro
     this.profilo = this.rotazione > (this.profilo ? 40 : 55);
 

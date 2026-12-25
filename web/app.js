@@ -1,7 +1,8 @@
 import { SquatEngine, troppoStorto } from "./engine.js";
 import { parla, zitto, sblocca, preparaVoce, accendiVoce, voceAttiva, scegliVoce, voceScelta, suAvviso } from "./voce.js";
 import { attivaVetro } from "./vetro.js";
-import { Guardiano, Annunci } from "./persona.js";
+import { Guardiano, Annunci, riquadro, inComune } from "./persona.js";
+import { Identita, leggiColori } from "./identita.js";
 import { LIMITI, Percorso, leggiObiettivo, salvaObiettivo, durata, orologio } from "./obiettivo.js";
 import { Sagoma } from "./sagoma.js";
 import { Scheletro } from "./scheletro.js";
@@ -20,11 +21,13 @@ suAvviso((testo) => { mostraTesto($("avvisoCasa"), testo); mostraTesto($("avviso
 const CHIAVE = "squat_log";
 let log = [];
 try { log = JSON.parse(localStorage.getItem(CHIAVE)) || []; } catch { /* dati illeggibili: si riparte */ }
-let fatte = []; // ripetizioni dell'allenamento in corso
+let fatte = []; // ripetizioni dell'allenamento in corso, solo di chi si sta allenando
+let persona = 1, persone = 1; // chi si sta allenando, e quanti finora
 const pulita = (r) => r.esito === "SQUAT PERFETTO";
 
 function salva(rep) {
-  const riga = { ...rep, serie: percorso.serie };
+  const riga = { ...rep, serie: percorso.serie, persona };
+  chi.prima = null; // il nuovo ha cominciato: chi c'era prima ripartira' da zero
   log.push(riga);
   fatte.push(riga);
   try { localStorage.setItem(CHIAVE, JSON.stringify(log)); } catch { /* memoria piena */ }
@@ -102,7 +105,7 @@ function disegnaCasa() {
 
 function scaricaCsv() {
   const colonne = ["timestamp", "rep", "min_knee_angle", "hip_knee_diff_m", "max_heel_lift_m",
-    "min_knee_ratio", "torso_excess_deg", "esito", "serie", "telefono_storto_deg", "testa_in_avanti_deg", "sporgenza_schiena", "ginocchio_punta", "ginocchio_lato"];
+    "min_knee_ratio", "torso_excess_deg", "esito", "serie", "persona", "telefono_storto_deg", "testa_in_avanti_deg", "sporgenza_schiena", "ginocchio_punta", "ginocchio_lato"];
   const righe = [colonne.join(","), ...log.map((r) => colonne.map((c) => JSON.stringify(r[c] ?? "")).join(","))];
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([righe.join("\n")], { type: "text/csv" }));
@@ -115,7 +118,7 @@ function scaricaCsv() {
 let pose = null, oggetti = null, motore = null, percorso = null, attivo = false, blocco = null;
 let evento = null; // cosa succede dopo la ripetizione appena contata
 let completo = false; // ultima ripetizione dell'ultima serie fatta
-const guardiano = new Guardiano(), annunci = new Annunci();
+const guardiano = new Guardiano(), annunci = new Annunci(), chi = new Identita();
 const scheletro = new Scheletro(canvas), sagoma = new Sagoma();
 
 function spiega(e) {
@@ -160,6 +163,9 @@ async function avvia() {
     btn.textContent = "Inizia allenamento";
   }
   fatte = [];
+  persona = persone = 1;
+  chi.azzera();
+  nota = null;
   percorso = new Percorso({ ...obiettivo });
   evento = null;
   completo = false;
@@ -169,7 +175,7 @@ async function avvia() {
   $("recupero").hidden = true;
   guardiano.azzera();
   sagoma.azzera();
-  sospesi.length = 0;
+  sospesi.length = recenti.length = 0;
   ultimo = { testo: "", tono: "lavoro" };
   ultimoVideoT = -1;
   scheletro.azzera();
@@ -213,6 +219,10 @@ function termina(completato = false) {
   $("allenamento").hidden = true;
   $("casa").hidden = false;
   disegnaCasa();
+  if (!fatte.length && chi.prima) { // un altro si e' messo davanti senza fare squat: conta chi c'era prima
+    ({ fatte } = chi.prima);
+    percorso.serie = chi.prima.serie;
+  }
   if (!fatte.length) return;
   if (!completato) parla("Ottimo lavoro!", ["fine"]);
 
@@ -261,23 +271,71 @@ function mostraAvviso(tipo) {
   a.querySelector("use").setAttribute("href", `#i-${tipo}`);
 }
 
+/** Cosa vede il rilevatore, dal piu' sicuro, in frazioni dell'immagine. */
+function rileva() {
+  const w = video.videoWidth, h = video.videoHeight;
+  return oggetti.detectForVideo(video, istante()).detections.map(({ boundingBox: b, categories: [c] }) =>
+    ({ nome: c.categoryName, punteggio: c.score, x: b.originX / w, y: b.originY / h, w: b.width / w, h: b.height / h }))
+    .sort((a, b) => b.punteggio - a.punteggio);
+}
+/** Sposta MediaPipe su un riquadro: un fotogramma nero fa dimenticare la posa di prima, il secondo mostra solo quello, se c'e'. */
+function inquadra(p) {
+  const w = video.videoWidth, h = video.videoHeight, tela = nero(w, h);
+  guardaPosa(pose, tela);
+  if (!p) return {};
+  const x = Math.max(0, p.x - 0.03) * w, y = Math.max(0, p.y - 0.03) * h;
+  const l = Math.min(w - x, (p.w + 0.06) * w), a = Math.min(h - y, (p.h + 0.06) * h);
+  tela.getContext("2d").drawImage(video, x, y, l, a, x, y, l, a);
+  return guardaPosa(pose, tela);
+}
+
 /** Chiede al rilevatore se la posa e' una persona; se sta seguendo altro, sposta la ricerca. */
 function verifica(t, lm) {
-  const w = video.videoWidth, h = video.videoHeight;
-  const trovati = oggetti.detectForVideo(video, istante()).detections.map(({ boundingBox: b, categories: [c] }) =>
-    ({ nome: c.categoryName, punteggio: c.score, x: b.originX / w, y: b.originY / h, w: b.width / w, h: b.height / h }));
+  const trovati = rileva();
   if (!guardiano.controlla(t, lm, trovati)) return true;
-  // Un fotogramma nero fa dimenticare la posa sbagliata, il secondo mostra solo la persona, se c'e'
-  const tela = nero(w, h);
-  guardaPosa(pose, tela);
-  const p = trovati.filter((o) => o.nome === "person").sort((a, b) => b.punteggio - a.punteggio)[0];
-  if (p) {
-    const x = Math.max(0, p.x - 0.03) * w, y = Math.max(0, p.y - 0.03) * h;
-    const l = Math.min(w - x, (p.w + 0.06) * w), a = Math.min(h - y, (p.h + 0.06) * h);
-    tela.getContext("2d").drawImage(video, x, y, l, a, x, y, l, a);
-    guardaPosa(pose, tela);
-  }
+  inquadra(trovati.find((o) => o.nome === "person"));
   return false;
+}
+
+const colori = (lm) => leggiColori(video, video.videoWidth, video.videoHeight, lm);
+/** Cerca chi si stava allenando tra le altre persone inquadrate; se c'e' si riprende a seguire lui. lm: chi si segue adesso. */
+function cerca(t, lm) {
+  const seguito = riquadro(lm);
+  const altre = rileva().filter((o) => o.nome === "person" && inComune(o, seguito) < 0.5).slice(0, 2);
+  for (const p of altre) {
+    const { lm2d, lm3d } = inquadra(p);
+    if (!lm2d || !chi.somiglia(colori(lm2d), lm3d)) continue;
+    chi.ritrovato(t);
+    return true;
+  }
+  if (altre.length) inquadra(seguito);
+  return false;
+}
+
+// ---------- Cambio di persona ----------
+let nota = null; // { testo, clip, da }: scritta che per qualche secondo prende il posto dello stato
+const DURATA_NOTA = 2.5;
+
+function ricomincia(t, reps, serie, testo, clip) {
+  if (motore.repCount || reps || percorso.serie > 1) nota = { testo, clip, da: t }; // se non c'era niente da perdere non serve dirlo
+  percorso = new Percorso(percorso.obiettivo);
+  percorso.serie = serie;
+  motore.nuovaSerie();
+  motore.repCount = reps;
+  sagoma.azzera();
+  nascondiEsito();
+}
+function personaNuova(t) {
+  chi.accogli(fatte.length ? { reps: motore.repCount, serie: percorso.serie, persona, fatte } : null);
+  persona = ++persone;
+  fatte = [];
+  ricomincia(t, 0, 1, "Nuova persona, si riparte da zero", ["riparti"]);
+}
+/** Chi si allenava e' tornato prima che l'altro facesse uno squat: riprende da dov'era. */
+function personaTornata(t) {
+  const prima = chi.riprendi();
+  ({ persona, fatte } = prima);
+  ricomincia(t, prima.reps, prima.serie, `Eccoti, si riprende da ${prima.reps}`);
 }
 
 // ---------- Serie e recupero ----------
@@ -353,7 +411,9 @@ function cicloRecupero(t) {
 }
 
 let ultimoVideoT = -1;
-const sospesi = [];
+const sospesi = []; // fotogrammi da dare al motore appena si sa di chi sono
+const ATTESA_MASSIMA = 5; // secondi
+const recenti = []; // ultimo secondo e mezzo gia' dato al motore, per ricalibrare chi rientra senza farlo aspettare
 function ciclo() {
   if (!attivo) return;
   requestAnimationFrame(ciclo);
@@ -382,12 +442,35 @@ function ciclo() {
   let testo = "", tono = "avviso"; // senza una persona parla l'avviso, non lo stato
   const valida = guardiano.aggiorna(t, lm2d, Boolean(oggetti));
   // I fotogrammi visti prima della conferma servono comunque alla calibrazione
-  if (valida || guardiano.inAttesa) sospesi.push([t, lm3d, lm2d, video.videoWidth / video.videoHeight, sporge]);
-  else sospesi.length = 0;
-  if (sospesi.length > 90) sospesi.shift();
+  if (valida || guardiano.inAttesa) {
+    const aspect = video.videoWidth / video.videoHeight, novita = chi.aggiorna(t, lm2d, lm3d, aspect, () => colori(lm2d));
+    if (chi.interrotto) sospesi.length = recenti.length = 0;
+    if (novita === "nuova") personaNuova(t);
+    else if (novita === "torna") personaTornata(t);
+    else if (novita === "spostato") {
+      const { repCount } = motore;
+      motore.nuovaSerie();
+      motore.repCount = repCount;
+      sospesi.unshift(...recenti.splice(0));
+    }
+    sospesi.push([t, lm3d, lm2d, aspect, sporge]);
+    if (oggetti?.detectForVideo && (chi.estraneo || !inMovimento) && chi.daCercare(t) && cerca(t, lm2d)) {
+      sospesi.length = 0;
+      lm2d = null;
+    }
+  } else sospesi.length = 0;
+  while (sospesi.length && t - sospesi[0][0] > ATTESA_MASSIMA) sospesi.shift();
   if (valida) {
-    for (const f of sospesi.splice(0)) if (evento !== "serie" && evento !== "fine") motore.update(...f);
-    scheletro.aggiornaVista(t, motore);
+    // Finche' non si sa se e' un'altra persona il conto aspetta: poi si rilegge tutto, di chi e' giusto
+    if (!chi.altro) {
+      for (const f of sospesi.splice(0)) {
+        if (evento !== "serie" && evento !== "fine") motore.update(...f);
+        recenti.push(f);
+      }
+      while (recenti.length && t - recenti[0][0] > 1.5) recenti.shift();
+      scheletro.aggiornaVista(t, motore);
+      if (nota?.da === t && nota.clip && !motore.repCount) parla(nota.testo, nota.clip);
+    }
     if (motore.state === "DISCESA" || motore.state === "RISALITA") { // durante il movimento resta l'ultimo giudizio
       testo = ultimo.testo;
       tono = ultimo.tono;
@@ -399,11 +482,13 @@ function ciclo() {
       ultimo = { testo, tono };
     }
   }
+  if (nota && t - nota.da > DURATA_NOTA) nota = null;
+  if (nota && valida) { testo = nota.testo; tono = "lavoro"; }
   const storto = guardiano.confermata ? motore.storto : Boolean(lm2d) && troppoStorto(lm2d, video.videoWidth / video.videoHeight);
   const manca = guardiano.manca(t, lm2d, valida, storto), daDire = annunci.aggiorna(t, manca);
   mostraAvviso(manca);
   if (daDire) parla(...FRASI_AVVISI[daDire]);
-  scheletro.disegna(t, lm2d, guardiano.confermata, motore.lato, sagoma); // niente finche' non e' sicuro che sia una persona
+  scheletro.disegna(t, chi.estraneo ? null : lm2d, guardiano.confermata, motore.lato, sagoma); // niente finche' non e' sicuro che sia una persona
   stato(testo, tono);
   $("numero").textContent = motore.repCount;
   const cosa = evento;
