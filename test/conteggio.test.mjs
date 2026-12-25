@@ -6,13 +6,18 @@ import { corpo, discesa, piatta, IN_PIEDI } from "./corpo.mjs";
 
 const squat = (angolo) => (q) => ({ ginocchio: IN_PIEDI - (IN_PIEDI - angolo) * q });
 const PIEDE = (q) => ({ altro: IN_PIEDI - 100 * q, gesto: "piede" }), GINOCCHIO = (q) => ({ altro: IN_PIEDI - 82 * q, gesto: "ginocchio" });
+/** Di fronte MediaPipe nello spazio piega le gambe meno del vero: qui legge 130 gradi quando sono a 80. L'immagine resta giusta. */
+const LETTO_MALE = (posa) => {
+  const meno = (angolo) => IN_PIEDI - (IN_PIEDI - angolo) * 0.457;
+  return { ...posa, ...("ginocchio" in posa && { ginocchio: meno(posa.ginocchio) }), ...("altro" in posa && { altro: meno(posa.altro) }) };
+};
 
 /** Allenamento di 16 secondi: 4 ripetizioni complete. Restituisce le righe salvate. */
-function allena(gesto, { ruota = 90, fermo = 3, aspect = 1, storto = 0, immagine, opzioni = {}, ogni = () => {} } = {}) {
+function allena(gesto, { ruota = 90, fermo = 3, aspect = 1, storto = 0, immagine, letto = (posa) => posa, opzioni = {}, ogni = () => {} } = {}) {
   const righe = [], motore = new SquatEngine({ salva: (r) => righe.push(r), ...opzioni }), gradi = (t) => (typeof storto === "function" ? storto(t) : storto);
   for (let i = 0; i < 30 * 16; i++) {
-    const t = i / 30, punti = gira(corpo({ ruota, ...gesto(discesa(t, fermo)) }), gradi(t));
-    motore.update(t, punti, immagine ? immagine(punti, aspect) : piatta(punti, aspect), aspect);
+    const t = i / 30, posa = { ruota, ...gesto(discesa(t, fermo)) }, punti = gira(corpo(posa), gradi(t));
+    motore.update(t, gira(corpo(letto(posa)), gradi(t)), immagine ? immagine(punti, aspect) : piatta(punti, aspect), aspect);
     ogni(motore, t);
   }
   return righe;
@@ -59,6 +64,30 @@ for (const [vista, ruota] of [["di fronte", 0], ["di profilo", 90]]) {
     }
   });
 }
+
+test("di fronte, ginocchio letto male: chi parte subito non perde ripetizioni", () => {
+  for (const fermo of [0.3, 0.5, 0.8]) {
+    for (const storto of [-15, 0, 15]) {
+      const righe = allena(squat(80), { ruota: 0, fermo, storto, letto: LETTO_MALE });
+      assert.equal(righe.length, 5, `fermo ${fermo} secondi, telefono ${storto}`);
+      assert.equal(esiti(righe), "SQUAT PERFETTO", `fermo ${fermo} secondi, telefono ${storto}`);
+    }
+  }
+});
+
+test("di fronte, prima della calibrazione: alzare un piede, girarsi o sistemarsi non conta", () => {
+  const passo = (dx, scala) => (punti) => piatta(punti).map((p) => ({ ...p, x: 0.5 + (p.x - 0.5) * scala + dx, y: 0.5 + (p.y - 0.5) * scala }));
+  for (const letto of [(posa) => posa, LETTO_MALE]) {
+    for (const gesto of [PIEDE, GINOCCHIO, (q) => ({ ruota: 90 * q }), (q) => ({ schiena: 60 * q })]) {
+      assert.equal(allena(gesto, { ruota: 0, fermo: 0.5, letto }).length, 0);
+    }
+    for (const [dx, scala] of [[0.1, 1], [0, 0.8], [0, 1.2]]) { // di lato, indietro, avanti
+      let q = 0;
+      const immagine = (punti) => passo(dx * q, 1 + (scala - 1) * q)(punti);
+      assert.equal(allena((x) => { q = x; return {}; }, { ruota: 0, fermo: 0.5, letto, immagine }).length, 0, `spostamento ${dx}, scala ${scala}`);
+    }
+  }
+});
 
 test("squat poco profondo: contato ma segnalato, e il parallelo chiede di piu'", () => {
   assert.equal(esiti(allena(squat(122))), "POCO PROFONDO");

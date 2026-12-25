@@ -220,7 +220,7 @@ export class SquatEngine {
     const letto = { t, p3, p2, vis, lm2d, sporge, rotazione: this.rotazione };
     let [, ginocchio, ...altre] = this._misure(letto);
     if (this.state === "CALIBRATING") {
-      this._calibra(letto, ginocchio);
+      this._calibra(letto, ginocchio, altre.at(-1));
       return ginocchio;
     }
     const corpo = altre.at(-1);
@@ -300,11 +300,11 @@ export class SquatEngine {
     return (collo + gradi(inAvanti(orecchie, naso) - Math.PI / 2)) / 2; // il viso guarda a 90 gradi dal collo
   }
 
-  _calibra(letto, ginocchio) {
+  _calibra(letto, ginocchio, corpo) {
     const { t, p3, p2 } = letto;
     const lungh = (p, a, b, i) => norm(sub(p[a[i]], p[b[i]]));
     const x = {
-      letto, t, ginocchio,
+      letto, t, ginocchio, corpo,
       femore: mean([0, 1].map((i) => lungh(p3, ANCA, GINOCCHIO, i))),
       tibia: mean([0, 1].map((i) => lungh(p3, GINOCCHIO, CAVIGLIA, i))),
       tibia2d: [0, 1].map((i) => lungh(p2, GINOCCHIO, CAVIGLIA, i)),
@@ -334,9 +334,9 @@ export class SquatEngine {
 
     // Gia' in movimento: appena si vede una vera discesa si usano i momenti in piedi appena passati
     const alto = Math.max(...this.passati.map((y) => y.ginocchio));
-    if (alto <= 150 || ginocchio > alto - 45) return;
+    if (alto <= 150) return;
     const dritti = this.passati.filter((y) => y.ginocchio > Math.max(150, alto - 8));
-    if (dritti.length < 4) return;
+    if (dritti.length < 4 || this._ginocchioVisto(ginocchio, corpo, this._inPiedi(dritti)) > alto - 45) return;
     const passati = this.passati;
     if (!this._fissaBase(dritti)) { this.passati = []; return; }
     this.feedbackText = "CALIBRATO! Inizia lo Squat";
@@ -355,6 +355,17 @@ export class SquatEngine {
     return !this.storto;
   }
 
+  /** Ginocchio e posizione del corpo di chi sta in piedi: da qui si misura quanto scende il bacino. */
+  _inPiedi(b) {
+    return {
+      ginocchio: median(b.map((x) => x.ginocchio)),
+      anca: median(b.map((x) => x.corpo.anca)),
+      gamba: median(b.map((x) => x.corpo.piede - x.corpo.anca)),
+      spalle: median(b.map((x) => x.corpo.spalle)),
+      profilo: this.profilo,
+    };
+  }
+
   /** Fissa i riferimenti da chi sta in piedi; false se il telefono e' troppo storto per misurare. */
   _fissaBase(b) {
     if (!this._leggiPendenza(b)) return false;
@@ -369,17 +380,13 @@ export class SquatEngine {
       if (valori.length) talloni[i] = median(valori);
     }
     this.baseline = {
+      ...this._inPiedi(b),
       talloni,
-      ginocchio: median(b.map((x) => x.ginocchio)),
       maxLean: 38 + clip((femoreTibia - 1) * 25, 0, 15),
       valgo: median(b.map((x) => x.valgo)),
       tibia: median(b.map((x) => x.tibia)),
       tibia2d: medianVec(b.map((x) => x.tibia2d)),
-      anca: median(b.map((x) => x.corpo.anca)),
-      gamba: median(b.map((x) => x.corpo.piede - x.corpo.anca)),
-      spalle: median(b.map((x) => x.corpo.spalle)),
       collo: this.profilo ? clip(median(b.map((x) => x.corpo.collo)), ...COLLO_IN_PIEDI) : null,
-      profilo: this.profilo,
     };
     this.state = "IDLE";
     this.piccoRiposo = 0;
@@ -503,21 +510,21 @@ export class SquatEngine {
   }
 
   /** Quanto e' sceso il bacino, in lunghezze della gamba: nell'immagine e rispetto al piede a terra. */
-  _calo(corpo) {
-    const { anca, gamba, spalle, profilo } = this.baseline;
+  _calo(corpo, base = this.baseline) {
+    const { anca, gamba, spalle, profilo } = base;
     // Di fronte, chi si allontana rimpicciolisce tutto, spalle comprese: quello non e' scendere
     const scala = profilo ? 1 : Math.min(1, corpo.spalle / (spalle + 1e-6));
     return Math.min(corpo.anca - anca, gamba - (corpo.piede - corpo.anca) / (scala + 1e-6)) / (gamba + 1e-6);
   }
 
   /** Angolo del ginocchio, corretto di fronte con quanto e' sceso davvero il bacino. */
-  _ginocchioVisto(ginocchio, corpo) {
-    if (this.profilo || this.baseline.profilo) return ginocchio;
-    const calo = this._calo(corpo), [da, a] = CALO_CREDIBILE;
+  _ginocchioVisto(ginocchio, corpo, base = this.baseline) {
+    if (this.profilo || base.profilo) return ginocchio;
+    const calo = this._calo(corpo, base), [da, a] = CALO_CREDIBILE;
     const k = clip((calo - da) / (a - da), 0, 1), peso = k * k * (3 - 2 * k);
     if (!peso) return ginocchio;
     // La distanza anca-caviglia va come il seno di mezzo angolo del ginocchio
-    const seno = (1 - calo) * Math.sin((this.baseline.ginocchio * Math.PI) / 360);
+    const seno = (1 - calo) * Math.sin((base.ginocchio * Math.PI) / 360);
     const dalBacino = (Math.asin(clip(seno, 0, 1)) * 360) / Math.PI;
     return ginocchio + peso * Math.min(0, dalBacino - ginocchio);
   }
