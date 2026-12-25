@@ -5,6 +5,7 @@ import { Guardiano, Annunci, riquadro, inComune } from "./persona.js";
 import { Identita, leggiColori } from "./identita.js";
 import { LIMITI, Percorso, leggiObiettivo, salvaObiettivo, durata, orologio } from "./obiettivo.js";
 import { Sagoma } from "./sagoma.js";
+import { leggiVerticale } from "./verticale.js";
 import { PERFETTO, pulita, riassumi } from "./controlli.js";
 import { Scheletro } from "./scheletro.js";
 import { caricaPosa, caricaOggetti, anticipa, suProgresso, guardaPosa, istante, nero } from "./modelli.js";
@@ -170,7 +171,7 @@ async function avvia() {
   evento = null;
   completo = false;
   nascondiEsito();
-  motore = new SquatEngine({ parla: parlaMotore, salva, arrivato, profondita: obiettivo.profondita });
+  motore = new SquatEngine({ parla: parlaMotore, salva, arrivato, verticale: (lm, atteso) => leggiVerticale(video, lm, atteso), profondita: obiettivo.profondita });
   annunci.azzera(performance.now() / 1000);
   $("recupero").hidden = true;
   guardiano.azzera();

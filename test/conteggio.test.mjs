@@ -17,7 +17,7 @@ const LETTO_MALE = (posa) => {
 function allena(gesto, { ruota = 90, fermo = 3, aspect = 1, storto = 0, immagine, letto = (posa) => posa, sporge = 0, opzioni = {}, ogni = () => {} } = {}) {
   const righe = [], motore = new SquatEngine({ salva: (r) => righe.push(r), ...opzioni }), gradi = (t) => (typeof storto === "function" ? storto(t) : storto);
   for (let i = 0; i < 30 * 16; i++) {
-    const t = i / 30, posa = { ruota, ...gesto(discesa(t, fermo)) }, punti = gira(corpo(posa), gradi(t));
+    const t = i / 30, posa = { ruota, ...gesto(discesa(t, fermo), t) }, punti = gira(corpo(posa), gradi(t));
     motore.update(t, gira(corpo(letto(posa)), gradi(t)), immagine ? immagine(punti, aspect) : piatta(punti, aspect), aspect, sporge);
     ogni(motore, t);
   }
@@ -173,6 +173,72 @@ test("telefono troppo storto: avvisa e non conta, poi riparte da solo", () => {
   assert.equal(allena(squat(80), { storto: 35, ogni: (m) => { avvisi += m.storto; } }).length, 0);
   assert.ok(avvisi > 100);
   assert.ok(allena(squat(80), { storto: (t) => (t < 6 ? 35 : 5) }).length >= 2);
+});
+
+/** Opzioni di allena() per un telefono inclinato di storto(t) gradi in una stanza che lo dice; rumore(t) sporca la lettura. */
+function conStanza(storto, rumore = () => 0) {
+  let ora = 0;
+  return { storto, ogni: (m, t) => { ora = t; }, opzioni: { verticale: () => storto(ora) + rumore(ora) } };
+}
+/** Busto vicino al limite: 42 gradi vanno bene, 52 sono troppi. */
+const inclinato = (schiena) => (q) => ({ ...squat(80)(q), schiena: 4 + (schiena - 4) * q });
+
+test("la pendenza si legge dalla stanza: chi sta in piedi pendendo di 5 gradi non fa sembrare storto il telefono", () => {
+  for (const pende of [-5, 5]) for (const ruota of [0, 90]) {
+    let motore;
+    allena(squat(80), { ruota, storto: pende, ogni: (m) => { motore = m; }, opzioni: { verticale: () => 0 } });
+    assert.equal(motore.pendenza, 0);
+  }
+});
+
+for (const [vista, ruota] of [["di fronte", 0], ["di profilo", 90]]) {
+  test(`${vista}, telefono spostato durante la serie: si corregge da solo e il giudizio resta giusto`, () => {
+    for (const [schiena, giusto] of [[42, "SQUAT PERFETTO"], [52, "SCHIENA TROPPO INCLINATA"]]) {
+      for (const [da, a] of [[0, 8], [0, -8], [10, -5]]) for (const quando of [6.2, 7, 7.9]) {
+        let motore;
+        const come = conStanza((t) => (t < quando ? da : a)), righe = allena(inclinato(schiena), { ruota, ...come, ogni: (m, t) => { motore = m; come.ogni(m, t); } });
+        const caso = `schiena ${schiena}, da ${da} a ${a} a ${quando} secondi`;
+        assert.equal(motore.pendenza, a, caso);
+        assert.equal(righe.length, 4, caso);
+        // Lo spostamento cade nella seconda ripetizione: li' l'inclinazione puo' non essere giudicata, le altre si'
+        for (const i of [0, 2, 3]) assert.equal(righe[i].esito, giusto, `${caso}, ripetizione ${i + 1}`);
+        if (schiena === 42) assert.ok(["SQUAT PERFETTO", "NESSUN ERRORE"].includes(righe[1].esito), `${caso}: ${righe[1].esito}`);
+      }
+    }
+  });
+}
+
+test("se il telefono si muove a meta' ripetizione, l'inclinazione di quella ripetizione non risulta controllata", () => {
+  const [, seconda, terza] = allena(squat(80), conStanza((t) => (t < 7 ? 0 : 8)));
+  assert.equal(seconda.esito, "NESSUN ERRORE");
+  assert.ok(!seconda.controllati.includes("inclinazione"));
+  assert.equal(terza.esito, "SQUAT PERFETTO");
+});
+
+test("una lettura sbagliata da sola, o che balla di un grado, non cambia la pendenza", () => {
+  for (const rumore of [(t) => (Math.floor(t * 2) % 4 === 3 ? 7 : 0), (t) => Math.sin(t * 9)]) {
+    const viste = new Set(), come = conStanza(() => 3, rumore);
+    const righe = allena(squat(80), { ...come, ogni: (m, t) => { come.ogni(m, t); if (m.baseline) viste.add(m.pendenza); } });
+    assert.equal(viste.size, 1);
+    assert.equal(esiti(righe), "SQUAT PERFETTO");
+  }
+});
+
+test("stanza senza righe: il telefono spostato si riconosce dal corpo fermo, chi si piega in avanti no", () => {
+  const cambio = (gesto, come) => { // gradi tra la prima e l'ultima pendenza
+    const viste = [], righe = allena(gesto, { ...come, ogni: (m) => { if (m.baseline) viste.push(m.pendenza); } });
+    assert.equal(esiti(righe), "SQUAT PERFETTO");
+    return viste.at(-1) - viste[0];
+  };
+  assert.ok(Math.abs(cambio(squat(80), { fermo: 7, storto: (t) => (t < 4 ? 0 : 9) }) - 9) < 0.5);
+  assert.equal(cambio((q, t) => ({ ...squat(80)(q), ...(t > 4 && t < 7 && { schiena: 35 }) }), { fermo: 9 }), 0);
+});
+
+test("telefono spostato oltre i 20 gradi: chiede di raddrizzarlo", () => {
+  let avvisi = 0;
+  const come = conStanza((t) => (t < 8 ? 0 : 28));
+  allena(squat(80), { ...come, ogni: (m, t) => { come.ogni(m, t); avvisi += m.storto; } });
+  assert.ok(avvisi > 0);
 });
 
 test("fotocamera bassa o alta, vicina o lontana, da ogni lato: nessuno squat perso, nessuno inventato", () => {
