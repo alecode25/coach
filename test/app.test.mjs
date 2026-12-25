@@ -33,17 +33,20 @@ async function fingiMediaPipe(pagina, url, ruota) {
   });
 }
 
-/** Segna ogni suono, con quante ripetizioni c'erano gia' e a che volume, e ogni pezzo di voce registrata, con inizio e durata. */
+/** Segna quante ripetizioni c'erano gia' a ogni suono (le voci registrate non sono oscillatori). */
 function ascolta() {
   window.suoni = [];
-  window.frasi = [];
-  const { start } = AudioScheduledSourceNode.prototype, { setValueAtTime } = AudioParam.prototype, parte = AudioBufferSourceNode.prototype.start;
-  AudioBufferSourceNode.prototype.start = function (t, da, dura) { window.frasi.push({ t, dura, audio: this.context }); return parte.call(this, t, da, dura); };
-  let volume = null;
-  AudioParam.prototype.setValueAtTime = function (v, t) { volume = v; return setValueAtTime.call(this, v, t); };
+  const { start } = AudioScheduledSourceNode.prototype;
   AudioScheduledSourceNode.prototype.start = function (t) {
-    if (this instanceof OscillatorNode) window.suoni.push({ t, rep: +document.querySelector("#numero").textContent, volume });
+    if (this instanceof OscillatorNode) window.suoni.push(+document.querySelector("#numero").textContent);
     return start.call(this, t);
+  };
+}
+/** Al posto delle casse, 3 secondi di audio calcolati: stessi campioni su ogni computer, anche lento. */
+function senzaCasse() {
+  window.AudioContext = class extends OfflineAudioContext {
+    constructor() { super(1, 3 * 48000, 48000); window.casse = this; }
+    get state() { return "running"; }
   };
 }
 
@@ -85,46 +88,58 @@ for (const { vista, ruota, suoni, esito, frase, consiglio, controlli } of LATI) 
     assert.equal(testo, frase);
     assert.deepEqual(dati, controlli);
     assert.equal(nota, consiglio);
-    assert.deepEqual(await pagina.evaluate(() => window.suoni.map((s) => s.rep)), suoni, "un suono per ripetizione, prima che venga contata");
+    assert.deepEqual(await pagina.evaluate(() => window.suoni), suoni, "un suono per ripetizione, prima che venga contata");
     assert.deepEqual(errori, []);
   } finally { await chiudi(); }
 });
 
-test("suono di profondita': non ferma la voce, mentre parla e' piu' piano, e con Muto o spento tace", async () => {
+test("suono di profondita': si sente sopra la voce, che si abbassa ma non si ferma; con Muto o spento tace", async () => {
   const { pagina, url, errori, chiudi } = await apri();
   try {
-    await fingiMediaPipe(pagina, url, 0); // quelli veri, caricandosi, bloccano la pagina anche per 3 secondi: la frase finirebbe prima
+    await fingiMediaPipe(pagina, url, 0);
     await pagina.evaluateOnNewDocument(ascolta);
+    await pagina.evaluateOnNewDocument(senzaCasse);
     await pagina.goto(url);
     await pagina.click('[data-vista="voce"]');
     await pagina.click("#suono"); // spento
     await pagina.click("#suono"); // riacceso: si fa sentire
     await pagina.waitForFunction(() => window.suoni.length === 1, { timeout: 5000 });
-    const { frase, durante, dopo, muto, spento, fermate } = await pagina.evaluate(async () => {
-      const voce = await import("./voce.js"), { stop } = AudioScheduledSourceNode.prototype;
-      const prova = () => { const n = window.suoni.length; voce.suonaProfondita(); return window.suoni.slice(n); };
-      const finche = async (vero) => { for (let i = 0; i < 200 && !vero(); i++) await new Promise((ok) => setTimeout(ok, 50)); };
-      let fermate = 0;
-      AudioScheduledSourceNode.prototype.stop = function (...a) { if (this instanceof AudioBufferSourceNode) fermate++; return stop.apply(this, a); };
-      await voce.preparaVoce();
-      voce.parla("Ciao! Alleniamoci insieme.", ["prova"]);
-      await finche(() => window.frasi.length);
-      const { t, dura, audio } = window.frasi[0];
-      await finche(() => audio.currentTime > t + 0.2);
-      const durante = prova(), fermateDurante = fermate;
-      await finche(() => audio.currentTime > t + dura + 0.2);
-      const dopo = prova();
-      voce.accendiVoce(false);
-      const muto = prova();
-      voce.accendiVoce(true);
-      voce.accendiSuono(false);
-      return { frase: [t, t + dura], durante, dopo, muto, spento: prova(), fermate: fermateDurante };
-    });
-    assert.deepEqual([durante.length, dopo.length], [1, 1]);
-    assert.ok(durante[0].t > frase[0] && durante[0].t < frase[1] && dopo[0].t > frase[1], `frase ${frase}, suoni a ${durante[0].t} e ${dopo[0].t}: la prova non prova niente`);
-    assert.equal(fermate, 0, "la frase viene interrotta");
-    assert.ok(durante[0].volume < dopo[0].volume / 2, `volume ${durante[0].volume} mentre parla, ${dopo[0].volume} dopo`);
-    assert.deepEqual([muto, spento], [[], []]);
+    for (const nome of ["serena", "giovanni"]) {
+      const m = await pagina.evaluate(async (nome) => {
+        let n = 0;
+        /** Cosa esce dalle casse con una frase di 2,4 secondi, il suono dopo un secondo, o tutti e due. */
+        const registra = async ({ frase = true, suono = true, voceAccesa = true, suonoAcceso = true }) => {
+          const voce = await import(`./voce.js?${nome}${n++}`);
+          voce.scegliVoce(nome);
+          voce.accendiVoce(true);
+          voce.sblocca();
+          const { casse } = window, clip = [], { start } = AudioBufferSourceNode.prototype;
+          await voce.preparaVoce();
+          AudioBufferSourceNode.prototype.start = function (...a) { clip.push(this); return start.apply(this, a); };
+          if (frase) voce.parla("Ciao! Alleniamoci insieme.", ["prova"]);
+          for (let i = 0; i < 100 && frase && !clip.length; i++) await new Promise((ok) => setTimeout(ok, 20));
+          AudioBufferSourceNode.prototype.start = start;
+          voce.accendiSuono(suonoAcceso);
+          if (!voceAccesa) voce.accendiVoce(false);
+          if (suono) casse.suspend(1).then(() => { voce.suonaProfondita(); OfflineAudioContext.prototype.resume.call(casse); });
+          return (await casse.startRendering()).getChannelData(0);
+        };
+        const forza = (x, da, a) => { const y = x.slice(da * 48000, a * 48000); return Math.sqrt(y.reduce((s, v) => s + v * v, 0) / y.length); };
+        const picco = (x) => x.reduce((p, v) => Math.max(p, Math.abs(v)), 0);
+        const voce = await registra({ suono: false }), suono = await registra({ frase: false }), insieme = await registra({});
+        const sotto = insieme.map((v, i) => v - suono[i]); // la voce mentre c'e' il suono
+        return {
+          voce: Math.max(...Array.from({ length: 22 }, (_, i) => forza(voce, i / 10, i / 10 + 0.2))), suono: forza(suono, 1.02, 1.22), picco: picco(insieme),
+          durante: forza(sotto, 1.06, 1.3) / forza(voce, 1.06, 1.3), dopo: forza(sotto, 1.7, 2.4) / forza(voce, 1.7, 2.4),
+          muto: picco(await registra({ voceAccesa: false })), spento: picco(await registra({ frase: false, suonoAcceso: false })),
+        };
+      }, nome), come = `${nome}: ${JSON.stringify(m)}`;
+      assert.ok(m.suono > 1.5 * m.voce, `il suono non copre la voce. ${come}`);
+      assert.ok(m.durante < 0.4, `la voce non si abbassa. ${come}`);
+      assert.ok(Math.abs(m.dopo - 1) < 0.02, `la frase non riprende come prima. ${come}`);
+      assert.ok(m.picco < 1, `la somma e' troppo forte e gracchia. ${come}`);
+      assert.deepEqual([m.muto, m.spento], [0, 0], come);
+    }
     assert.deepEqual(errori, []);
   } finally { await chiudi(); }
 });

@@ -58,7 +58,7 @@ l'esito è "Nessun errore" e la voce dice solo il numero. Il riepilogo elenca co
 Se gli errori sono più d'uno la voce dice solo il più importante; nel CSV restano tutti.
 
 Mentre si scende, un suono breve avvisa appena si è alla profondità scelta: una volta sola per ripetizione, e dopo il suono il giudizio non può più essere "Poco profondo".
-Se la voce sta parlando il suono è più piano. Si spegne dalla scheda Voce; "Muto", durante l'allenamento, spegne voce e suono.
+Se la voce sta parlando non si ferma, ma si abbassa per un terzo di secondo: il suono si deve sentire sopra. Si spegne dalla scheda Voce; "Muto", durante l'allenamento, spegne voce e suono.
 
 Voci (clip generate con `strumenti/genera_voci.py`, tagliate e normalizzate nel volume):
 
