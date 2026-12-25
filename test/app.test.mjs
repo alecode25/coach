@@ -22,14 +22,16 @@ export const ObjectDetector = { createFromOptions: async () => ({ detectForVideo
   { boundingBox: { originX: 0, originY: 0, width: v.videoWidth, height: v.videoHeight }, categories: [{ categoryName: "person", score: 0.9 }] },
 ] }) }) };`;
 
-/** Segna ogni suono (le voci registrate non sono oscillatori): quante ripetizioni c'erano gia' e a che volume. */
+/** Segna ogni suono, con quante ripetizioni c'erano gia' e a che volume, e ogni pezzo di voce registrata, con inizio e durata. */
 function ascolta() {
   window.suoni = [];
-  const { start } = AudioScheduledSourceNode.prototype, { setValueAtTime } = AudioParam.prototype;
+  window.frasi = [];
+  const { start } = AudioScheduledSourceNode.prototype, { setValueAtTime } = AudioParam.prototype, parte = AudioBufferSourceNode.prototype.start;
+  AudioBufferSourceNode.prototype.start = function (t, da, dura) { window.frasi.push({ t, dura, audio: this.context }); return parte.call(this, t, da, dura); };
   let volume = null;
   AudioParam.prototype.setValueAtTime = function (v, t) { volume = v; return setValueAtTime.call(this, v, t); };
   AudioScheduledSourceNode.prototype.start = function (t) {
-    if (this instanceof OscillatorNode) window.suoni.push({ hz: this.frequency.value, rep: +document.querySelector("#numero").textContent, volume });
+    if (this instanceof OscillatorNode) window.suoni.push({ t, rep: +document.querySelector("#numero").textContent, volume });
     return start.call(this, t);
   };
 }
@@ -93,27 +95,30 @@ test("suono di profondita': non ferma la voce, mentre parla e' piu' piano, e con
     await pagina.click("#suono"); // spento
     await pagina.click("#suono"); // riacceso: si fa sentire
     await pagina.waitForFunction(() => window.suoni.length === 1, { timeout: 5000 });
-    const { durante, dopo, muto, spento, fermate } = await pagina.evaluate(async () => {
+    const { durante, dopo, muto, spento, fermate, come } = await pagina.evaluate(async () => {
       const voce = await import("./voce.js"), aspetta = (ms) => new Promise((ok) => setTimeout(ok, ms));
       const { stop } = AudioScheduledSourceNode.prototype, prova = () => { const n = window.suoni.length; voce.suonaProfondita(); return window.suoni.slice(n).map((s) => s.volume); };
       let fermate = 0;
       AudioScheduledSourceNode.prototype.stop = function (...a) { if (this instanceof AudioBufferSourceNode) fermate++; return stop.apply(this, a); };
       await voce.preparaVoce();
       voce.parla("Ciao! Alleniamoci insieme.", ["prova"]); // dura 2,3 secondi
+      for (let i = 0; i < 50 && !window.frasi.length; i++) await aspetta(100);
+      const [frase] = window.frasi, ora = () => frase?.audio.currentTime, primaT = ora(), prima = performance.now();
       await aspetta(500);
       const durante = prova(), fermateDurante = fermate;
+      const come = JSON.stringify({ frase: frase && [frase.t, frase.dura], ora: [primaT, ora()], passati: performance.now() - prima, stato: frase?.audio.state, suoni: window.suoni });
       await aspetta(2600);
       const dopo = prova();
       voce.accendiVoce(false);
       const muto = prova();
       voce.accendiVoce(true);
       voce.accendiSuono(false);
-      return { durante, dopo, muto, spento: prova(), fermate: fermateDurante };
+      return { durante, dopo, muto, spento: prova(), fermate: fermateDurante, come };
     });
     assert.equal(fermate, 0, "la frase viene interrotta");
     assert.equal(durante.length, 1);
     assert.equal(dopo.length, 1);
-    assert.ok(durante[0] < dopo[0] / 2, `volume ${durante[0]} mentre parla, ${dopo[0]} dopo`);
+    assert.ok(durante[0] < dopo[0] / 2, `volume ${durante[0]} mentre parla, ${dopo[0]} dopo; ${come}`);
     assert.deepEqual([muto, spento], [[], []]);
     assert.deepEqual(errori, []);
   } finally { await chiudi(); }
