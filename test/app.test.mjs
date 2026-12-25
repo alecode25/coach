@@ -86,7 +86,7 @@ for (const { vista, ruota, suoni, esito, frase, consiglio, controlli } of LATI) 
   } finally { await chiudi(); }
 });
 
-test("suono di profondita': non ferma la voce, mentre parla e' piu' piano, e con Muto o spento tace", async () => {
+test("suono di profondita': non ferma la voce, mentre parla e' piu' piano, e con Muto o spento tace", async (t) => {
   const { pagina, url, errori, chiudi } = await apri();
   try {
     await pagina.evaluateOnNewDocument(ascolta);
@@ -100,13 +100,15 @@ test("suono di profondita': non ferma la voce, mentre parla e' piu' piano, e con
       const { stop } = AudioScheduledSourceNode.prototype, prova = () => { const n = window.suoni.length; voce.suonaProfondita(); return window.suoni.slice(n).map((s) => s.volume); };
       let fermate = 0;
       AudioScheduledSourceNode.prototype.stop = function (...a) { if (this instanceof AudioBufferSourceNode) fermate++; return stop.apply(this, a); };
+      const chiesta = performance.now();
       await voce.preparaVoce();
+      const pronta = performance.now();
       voce.parla("Ciao! Alleniamoci insieme.", ["prova"]); // dura 2,3 secondi
       for (let i = 0; i < 50 && !window.frasi.length; i++) await aspetta(100);
       const [frase] = window.frasi, ora = () => frase?.audio.currentTime, primaT = ora(), prima = performance.now();
       await aspetta(500);
       const durante = prova(), fermateDurante = fermate;
-      const come = JSON.stringify({ frase: frase && [frase.t, frase.dura], ora: [primaT, ora()], passati: performance.now() - prima, stato: frase?.audio.state, suoni: window.suoni });
+      const come = JSON.stringify({ preparata: pronta - chiesta, partita: prima - pronta, frase: frase && [frase.t, frase.dura], ora: [primaT, ora()], passati: performance.now() - prima, stato: frase?.audio.state, suoni: window.suoni });
       await aspetta(2600);
       const dopo = prova();
       voce.accendiVoce(false);
@@ -115,6 +117,7 @@ test("suono di profondita': non ferma la voce, mentre parla e' piu' piano, e con
       voce.accendiSuono(false);
       return { durante, dopo, muto, spento: prova(), fermate: fermateDurante, come };
     });
+    t.diagnostic(come); // sui server di GitHub l'audio ha tempi suoi
     assert.equal(fermate, 0, "la frase viene interrotta");
     assert.equal(durante.length, 1);
     assert.equal(dopo.length, 1);
