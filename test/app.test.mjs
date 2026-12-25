@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { allenatiDavantiAlMuro, apri } from "./chrome.mjs";
 
 /** Prende il posto di MediaPipe: davanti alla webcam c'e' un corpo finto che fa tre squat e poi si ferma. */
-const MEDIAPIPE_FINTO = (url) => `
+const MEDIAPIPE_FINTO = (url, ruota) => `
 import { corpo, discesa, piatta, IN_PIEDI } from "${url}corpo.mjs";
 const FERMO = 2, DURATA = 2.5;
 let inizio = null;
@@ -14,7 +14,7 @@ export const PoseLandmarker = { createFromOptions: async () => ({
     if (!(immagine instanceof HTMLVideoElement)) return fatto({ landmarks: [], worldLandmarks: [] });
     inizio ??= t;
     const s = (t - inizio) / 1000, giu = s < FERMO + 3 * DURATA ? discesa(s, FERMO, DURATA) : 0;
-    const punti = corpo({ ruota: 90, ginocchio: IN_PIEDI - 92 * giu });
+    const punti = corpo({ ruota: ${ruota}, ginocchio: IN_PIEDI - 92 * giu });
     fatto({ landmarks: [piatta(punti, immagine.videoWidth / immagine.videoHeight)], worldLandmarks: [punti] });
   },
 }) };
@@ -22,14 +22,22 @@ export const ObjectDetector = { createFromOptions: async () => ({ detectForVideo
   { boundingBox: { originX: 0, originY: 0, width: v.videoWidth, height: v.videoHeight }, categories: [{ categoryName: "person", score: 0.9 }] },
 ] }) }) };`;
 
-test("tre squat davanti alla webcam: li conta, li giudica, li salva e fa il riepilogo", async () => {
+const LATI = [
+  { vista: "di fronte", ruota: 0, esito: "SQUAT PERFETTO", frase: "Tutti perfetti.", consiglio: "Fai una serie anche di lato: solo da lì si vedono curva della schiena e testa.",
+    controlli: [["Controllati", "Profondità, inclinazione della schiena, ginocchia, talloni"], ["Non controllati", "Curva della schiena, testa"]] },
+  // MediaPipe finto non da' la sagoma: la curva della schiena non si puo' giudicare e l'app non deve dire "perfetti"
+  { vista: "di profilo, senza sagoma", ruota: 90, esito: "NESSUN ERRORE", frase: "Nessun errore visto.",
+    consiglio: "Di lato scendi con calma e tieni tutto il corpo nell'inquadratura. Fai una serie anche di fronte: solo da lì si vedono ginocchia e talloni.",
+    controlli: [["Controllati", "Profondità, inclinazione della schiena, testa"], ["Non controllati", "Ginocchia, talloni, curva della schiena"]] },
+];
+for (const { vista, ruota, esito, frase, consiglio, controlli } of LATI) test(`tre squat ${vista}: li conta, li giudica, li salva e fa il riepilogo`, async () => {
   const { pagina, url, errori, chiudi } = await apri();
   try {
     await pagina.setBypassServiceWorker(true); // altrimenti le richieste non passano da qui
     await pagina.setRequestInterception(true);
     pagina.on("request", (r) => {
       const risposta = { status: 200, headers: { "access-control-allow-origin": "*" } };
-      if (r.url().endsWith("/vision_bundle.mjs")) r.respond({ ...risposta, contentType: "text/javascript", body: MEDIAPIPE_FINTO(url) });
+      if (r.url().endsWith("/vision_bundle.mjs")) r.respond({ ...risposta, contentType: "text/javascript", body: MEDIAPIPE_FINTO(url, ruota) });
       else if (r.url().startsWith("https://storage.googleapis.com/")) r.respond({ ...risposta, body: "modello" });
       else r.continue();
     });
@@ -42,13 +50,16 @@ test("tre squat davanti alla webcam: li conta, li giudica, li salva e fa il riep
     await new Promise((ok) => setTimeout(ok, 1500));
     assert.equal(await conto(), "3", "ne conta altri da fermo");
     await pagina.click("#btnFine");
-    const { log, titolo, testo } = await pagina.evaluate(() => ({
+    const { log, titolo, testo, dati, nota } = await pagina.evaluate(() => ({
       log: JSON.parse(localStorage.getItem("squat_log")),
       titolo: document.querySelector("#riepilogo[open] #rTitolo")?.textContent, testo: document.querySelector("#rTesto").textContent,
+      dati: [...document.querySelectorAll("#rControlli div")].map((d) => [...d.children].map((x) => x.textContent)), nota: document.querySelector("#rConsiglio:not([hidden])")?.textContent,
     }));
-    assert.deepEqual(log.map((r) => [r.rep, r.esito, r.persona]), [1, 2, 3].map((n) => [n, "SQUAT PERFETTO", 1]));
+    assert.deepEqual(log.map((r) => [r.rep, r.esito, r.persona]), [1, 2, 3].map((n) => [n, esito, 1]));
     assert.equal(titolo, "3 squat");
-    assert.equal(testo, "Tutti perfetti.");
+    assert.equal(testo, frase);
+    assert.deepEqual(dati, controlli);
+    assert.equal(nota, consiglio);
     assert.deepEqual(errori, []);
   } finally { await chiudi(); }
 });

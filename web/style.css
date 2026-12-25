@@ -218,9 +218,14 @@ dialog { margin: auto; width: min(420px, calc(100vw - 32px)); padding: 26px 22px
 dialog::backdrop { background: rgb(0 0 0 / .7); }
 dialog h2 { font-size: 40px; font-weight: 800; letter-spacing: -.02em; }
 #rTesto { font-size: 19px; color: var(--grigio); margin-top: 4px; }
-#rErrori { margin: 18px 0 24px; }
+#rErrori { margin-top: 18px; }
 #rErrori li { display: flex; justify-content: space-between; padding: 11px 0; border-top: 1px solid var(--rialzo); }
 #rErrori b { font-variant-numeric: tabular-nums; }
+#rControlli div { padding: 11px 0; border-top: 1px solid var(--rialzo); }
+#rControlli dt { color: var(--grigio); font-size: 15px; }
+#rConsiglio { padding-top: 11px; border-top: 1px solid var(--rialzo); color: var(--testo); }
+/* Su schermi bassi il testo scorre e il pulsante resta in vista */
+dialog form { position: sticky; bottom: 0; margin-top: 20px; background: var(--scheda); box-shadow: 0 -10px var(--scheda), 0 22px var(--scheda); }
 
 @media (min-width: 900px) {
   .vista { max-width: 1000px; column-gap: 40px; }

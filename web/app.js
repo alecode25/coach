@@ -5,6 +5,7 @@ import { Guardiano, Annunci, riquadro, inComune } from "./persona.js";
 import { Identita, leggiColori } from "./identita.js";
 import { LIMITI, Percorso, leggiObiettivo, salvaObiettivo, durata, orologio } from "./obiettivo.js";
 import { Sagoma } from "./sagoma.js";
+import { PERFETTO, pulita, riassumi } from "./controlli.js";
 import { Scheletro } from "./scheletro.js";
 import { caricaPosa, caricaOggetti, anticipa, suProgresso, guardaPosa, istante, nero } from "./modelli.js";
 
@@ -23,7 +24,6 @@ let log = [];
 try { log = JSON.parse(localStorage.getItem(CHIAVE)) || []; } catch { /* dati illeggibili: si riparte */ }
 let fatte = []; // ripetizioni dell'allenamento in corso, solo di chi si sta allenando
 let persona = 1, persone = 1; // chi si sta allenando, e quanti finora
-const pulita = (r) => r.esito === "SQUAT PERFETTO";
 
 function salva(rep) {
   const riga = { ...rep, serie: percorso.serie, persona };
@@ -98,14 +98,14 @@ function disegnaCasa() {
   $("giorni").replaceChildren(...[...giorni].reverse().slice(0, 14).map(([g, reps]) => {
     const li = el("li"), data = new Date(`${g}T12:00`);
     li.append(el("strong", maiuscola(data.toLocaleDateString("it-IT", { weekday: "long", day: "numeric", month: "long" }))),
-      el("small", `${percento(reps)} perfetti`), el("b", reps.length));
+      el("small", `${percento(reps)} senza errori`), el("b", reps.length));
     return li;
   }));
 }
 
 function scaricaCsv() {
   const colonne = ["timestamp", "rep", "min_knee_angle", "hip_knee_diff_m", "max_heel_lift_m",
-    "min_knee_ratio", "torso_excess_deg", "esito", "serie", "persona", "telefono_storto_deg", "testa_in_avanti_deg", "sporgenza_schiena", "ginocchio_punta", "ginocchio_lato"];
+    "min_knee_ratio", "torso_excess_deg", "esito", "serie", "persona", "telefono_storto_deg", "testa_in_avanti_deg", "sporgenza_schiena", "ginocchio_punta", "ginocchio_lato", "vista", "controllati"];
   const righe = [colonne.join(","), ...log.map((r) => colonne.map((c) => JSON.stringify(r[c] ?? "")).join(","))];
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([righe.join("\n")], { type: "text/csv" }));
@@ -229,12 +229,19 @@ function termina(completato = false) {
   const { libero, serie } = percorso.obiettivo, finite = completato || percorso.inRecupero ? percorso.serie : percorso.serie - 1;
   $("rTitolo").textContent = `${fatte.length} squat`;
   $("rTesto").textContent = (libero ? "" : completato ? "Obiettivo raggiunto. " : `Serie complete: ${finite} di ${serie}. `) +
-    (fatte.every(pulita) ? "Tutti perfetti." : `${percento(fatte)} perfetti.`);
+    (fatte.every((r) => r.esito === PERFETTO) ? "Tutti perfetti." : fatte.every(pulita) ? "Nessun errore visto." : `${percento(fatte)} senza errori.`);
   $("rErrori").replaceChildren(...contaErrori(fatte).map(([nome, n]) => {
     const li = el("li");
     li.append(el("span", nome), el("b", n));
     return li;
   }));
+  const { si, inParte, no, consigli } = riassumi(fatte);
+  $("rControlli").replaceChildren(...[["Controllati", si], ["Controllati in parte", inParte], ["Non controllati", no]].filter(([, nomi]) => nomi.length).map(([titolo, nomi]) => {
+    const riga = el("div");
+    riga.append(el("dt", titolo), el("dd", maiuscola(nomi.join(", "))));
+    return riga;
+  }));
+  mostraTesto($("rConsiglio"), consigli.join(" "));
   $("riepilogo").showModal();
 }
 
