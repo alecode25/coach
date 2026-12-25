@@ -88,6 +88,10 @@ const SOGLIA_SCHIENA_DEG = 8.0;
 const SOGLIA_COLLO_DEG = 15;
 // Schiena curva: sporgenza media del contorno (sagoma.js), in lunghezze del busto. Dai video veri: dritta fino a 0.006, curva da 0.019
 const SOGLIA_SPORGENZA = 0.013;
+// Una maglia larga sporge come una schiena curva, ma e' lontana dal busto gia' da fermi. Chi si curva invece si allontana dal busto scendendo,
+// tra 0.040 e 0.155 nei video veri. La stoffa che si gonfia scendendo si allontana di piu', o arriva quasi sempre oltre 0.41. Una sola persona
+// curva e personaggi 3D: soglie provvisorie. Una maglia appena larga puo' ancora ingannare
+const SPESSORE_CRESCE = [0.035, 0.16], SPESSORE_MASSIMO = 0.41; // lunghezze del busto
 const COLLO_IN_PIEDI = [0, 20]; // chi si calibra guardando in basso non sposta il riferimento oltre questi valori
 const MUSO_MINIMO = 0.09; // naso-orecchie rispetto al busto: sotto, il viso e' girato verso la fotocamera
 // Se una gamba si piega e il bacino non scende e' un piede alzato. Negli squat veri il calo e' almeno quello previsto dal ginocchio
@@ -212,8 +216,8 @@ export class SquatEngine {
   }
 
   /** t in secondi; lm3d: world landmarks {x,y,z}; lm2d: landmark immagine {x,y,visibility}; aspect = larghezza/altezza;
-   *  sporge: quanto sporge la schiena in questo fotogramma (sagoma.js), null se non letta. */
-  update(t, lm3d, lm2d, aspect, sporge = null) {
+   *  dorso: misura() della schiena in questo fotogramma (sagoma.js), null se non letta. */
+  update(t, lm3d, lm2d, aspect, dorso = null) {
     // Persona persa per piu di un secondo
     if (this.ultimoT !== null && t - this.ultimoT > 1.0) {
       this.filtri.clear();
@@ -234,7 +238,7 @@ export class SquatEngine {
     }
 
     this._aggiornaVista(p3, vis);
-    const letto = { t, p3, p2, vis, lm2d, sporge, rotazione: this.rotazione };
+    const letto = { t, p3, p2, vis, lm2d, dorso, rotazione: this.rotazione };
     let [, ginocchio, ...altre] = this._misure(letto);
     if (this.state === "CALIBRATING") {
       this._calibra(letto, ginocchio, altre.at(-1));
@@ -261,7 +265,7 @@ export class SquatEngine {
   }
 
   /** Misure di un fotogramma, nell'ordine in cui le riceve _macchinaAStati. */
-  _misure({ t, vis, lm2d, sporge, rotazione, ...letto }) {
+  _misure({ t, vis, lm2d, dorso, rotazione, ...letto }) {
     const p3 = this._raddrizza(letto.p3), p2 = this._raddrizza(letto.p2);
     const lati = this.profilo ? [this.lato] : [0, 1];
 
@@ -287,7 +291,7 @@ export class SquatEngine {
       anca: (p2[23][1] + p2[24][1]) / 2,
       piede: Math.max(p2[27][1], p2[28][1]), // quello a terra, se l'altro e' alzato
       spalle: norm(sub(p2[11], p2[12])),
-      sporge: this.profilo ? sporge : null,
+      dorso: this.profilo ? dorso : null,
       ginocchia: this.profilo || rotazione > ROTAZIONE_GINOCCHIO ? [] : this._ginocchia(p2, vis, lm2d),
       collo: this.profilo ? this._collo(p2, guardaASinistra(lm2d)) : null,
     };
@@ -428,6 +432,7 @@ export class SquatEngine {
       const valori = b.filter((x) => i in x.piedi).map((x) => x.piedi[i]);
       if (valori.length) talloni[i] = median(valori);
     }
+    const spessori = b.filter((x) => x.corpo.dorso).map((x) => x.corpo.dorso.spessore);
     this.baseline = {
       ...this._inPiedi(b),
       talloni,
@@ -436,6 +441,7 @@ export class SquatEngine {
       tibia: median(b.map((x) => x.tibia)),
       tibia2d: medianVec(b.map((x) => x.tibia2d)),
       collo: this.profilo ? clip(median(b.map((x) => x.corpo.collo)), ...COLLO_IN_PIEDI) : null,
+      spessore: spessori.length ? median(spessori) : null,
     };
     this.state = "IDLE";
     this.piccoRiposo = 0;
@@ -484,6 +490,7 @@ export class SquatEngine {
         // Basta un passo per cambiare queste: seguono anche chi non tende del tutto le gambe, ma non chi sta gia' scendendo
         const fermo = ginocchio > sogliaInizio && this._bacinoFermo(t, corpo);
         if (fermo) this._seguiCorpo(corpo, 0.2);
+        if (fermo) this.baseline.spessore ??= corpo.dorso?.spessore ?? null; // non letto durante la calibrazione
         this.fermoDa = fermo ? this.fermoDa ?? t : null;
         return;
       }
@@ -554,7 +561,7 @@ export class SquatEngine {
     this.maxCalo = 0;
     this.colli = [];
     this.ginocchia = [[], []];
-    this.sporgenze = [];
+    this.dorsi = [];
     this.fotogrammi = this.piediVisti = 0;
     this.ultimi = { tallone: [], valgo: [], schiena: [], calo: [] };
     this.feedbackText = "DISCESA...";
@@ -625,7 +632,7 @@ export class SquatEngine {
     // Solo vicino al punto piu' basso: se il ginocchio si piega in un momento e il bacino scende in un altro, non e' uno squat
     if (calo !== null && ginocchio < this.minKneeAngle + 10) this.maxCalo = Math.max(this.maxCalo, calo);
     if (calo > SCESO) {
-      if (corpo.sporge !== null) this.sporgenze.push(corpo.sporge);
+      if (corpo.dorso) this.dorsi.push(corpo.dorso);
       // Un ginocchio piegato sporge in avanti: in linea col piede deve andare in fuori quanto la punta, in proporzione
       const avanti = 0.5 * Math.sqrt(1 - (1 - calo) ** 2) / PIEDE;
       for (const [i, fuori, punta] of corpo.ginocchia) this.ginocchia[i].push((fuori - avanti * punta) / this.baseline.gamba);
@@ -679,6 +686,14 @@ export class SquatEngine {
     return this.maxCalo >= CALO_MINIMO * (1 - distanza(this.minKneeAngle) / distanza(this.baseline.ginocchio));
   }
 
+  /** { sporge, spessore, certa } della schiena in basso; null se non misurata. certa: dritta, o curva per la schiena e non per i vestiti. */
+  _dorsoRep() {
+    if (this.dorsi.length < 3) return null;
+    const [sporge, spessore] = ["sporge", "spessore"].map((k) => median(this.dorsi.map((d) => d[k])));
+    const di = spessore - (this.baseline.spessore ?? NaN), cresce = di > SPESSORE_CRESCE[0] && di < SPESSORE_CRESCE[1];
+    return { sporge, spessore, certa: sporge <= SOGLIA_SPORGENZA || (cresce && spessore < SPESSORE_MASSIMO) };
+  }
+
   /** Gradi in piu' rispetto allo stare in piedi, tenuti per almeno un terzo della ripetizione; null se non misurati. */
   _colloRep() {
     if (!this.baseline.profilo || this.colli.length < 6) return null;
@@ -710,8 +725,8 @@ export class SquatEngine {
     const dentro = this._ginocchioInDentro();
     if (this.minKneeAnkleRatio < SOGLIA_VALGO || dentro?.valore < SOGLIA_GINOCCHIO) errori.push("GINOCCHIA IN DENTRO");
     if (this.maxTorsoLeanExcess > SOGLIA_SCHIENA_DEG && this.sospetto === null) errori.push("SCHIENA TROPPO INCLINATA");
-    const sporge = this.sporgenze.length < 3 ? null : median(this.sporgenze);
-    if (sporge > SOGLIA_SPORGENZA) errori.push("SCHIENA CURVA");
+    const dorso = this._dorsoRep();
+    if (dorso?.certa && dorso.sporge > SOGLIA_SPORGENZA) errori.push("SCHIENA CURVA");
     const collo = this._colloRep();
     if (collo > SOGLIA_COLLO_DEG) errori.push("TESTA TROPPO BASSA");
 
@@ -721,7 +736,7 @@ export class SquatEngine {
       "SCHIENA TROPPO INCLINATA": !this.spostato && this.sospetto === null,
       "GINOCCHIA IN DENTRO": !this.baseline.profilo && this.ginocchia.every((v) => v.length >= 4), // tutte e due
       "TALLONI SOLLEVATI": !this.profilo && this.piediVisti >= this.fotogrammi / 2,
-      "SCHIENA CURVA": sporge !== null,
+      "SCHIENA CURVA": Boolean(dorso?.certa),
       "TESTA TROPPO BASSA": collo !== null,
     };
     const controllati = Object.keys(CONTROLLI).filter((e) => misurato[e] || errori.includes(e)).map((e) => CONTROLLI[e]);
@@ -750,7 +765,7 @@ export class SquatEngine {
       controllati: controllati.join(" + "),
       telefono_storto_deg: +this.pendenza.toFixed(1),
       ...(collo === null ? {} : { testa_in_avanti_deg: +collo.toFixed(1) }),
-      ...(sporge === null ? {} : { sporgenza_schiena: +sporge.toFixed(3) }),
+      ...(dorso === null ? {} : { sporgenza_schiena: +dorso.sporge.toFixed(3), spessore_schiena: +dorso.spessore.toFixed(3) }),
       ...(dentro === null ? {} : { ginocchio_punta: +dentro.valore.toFixed(3), ginocchio_lato: dentro.lato }),
     });
   }

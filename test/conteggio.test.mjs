@@ -13,12 +13,13 @@ const LETTO_MALE = (posa) => {
   return { ...posa, ...("ginocchio" in posa && { ginocchio: meno(posa.ginocchio) }), ...("altro" in posa && { altro: meno(posa.altro) }) };
 };
 
-/** Allenamento di 16 secondi: 4 ripetizioni complete. Restituisce le righe salvate. sporge: contorno della schiena, 0 = dritta, null = non letto. */
-function allena(gesto, { ruota = 90, fermo = 3, aspect = 1, storto = 0, immagine, letto = (posa) => posa, sporge = 0, opzioni = {}, ogni = () => {} } = {}) {
+const DRITTA = { sporge: 0, spessore: 0.25 };
+/** Allenamento di 16 secondi: 4 ripetizioni complete. Restituisce le righe salvate. dorso: contorno della schiena, null = non letto. */
+function allena(gesto, { ruota = 90, fermo = 3, aspect = 1, storto = 0, immagine, letto = (posa) => posa, dorso = DRITTA, opzioni = {}, ogni = () => {} } = {}) {
   const righe = [], motore = new SquatEngine({ salva: (r) => righe.push(r), ...opzioni }), gradi = (t) => (typeof storto === "function" ? storto(t) : storto);
   for (let i = 0; i < 30 * 16; i++) {
     const t = i / 30, posa = { ruota, ...gesto(discesa(t, fermo), t) }, punti = gira(corpo(posa), gradi(t));
-    motore.update(t, gira(corpo(letto(posa)), gradi(t)), immagine ? immagine(punti, aspect) : piatta(punti, aspect), aspect, sporge);
+    motore.update(t, gira(corpo(letto(posa)), gradi(t)), immagine ? immagine(punti, aspect) : piatta(punti, aspect), aspect, dorso);
     ogni(motore, t);
   }
   return righe;
@@ -262,7 +263,7 @@ test("perfetto solo se si e' visto tutto quello che si controlla da quel lato", 
     ["di fronte", { ruota: 0 }, "SQUAT PERFETTO", "profondità + inclinazione della schiena + ginocchia + talloni"],
     ["di fronte, piedi non visibili", { ruota: 0, immagine: SENZA_PIEDI }, "NESSUN ERRORE", "profondità + inclinazione della schiena"],
     ["di profilo", {}, "SQUAT PERFETTO", "profondità + inclinazione della schiena + curva della schiena + testa"],
-    ["di profilo, contorno non letto", { sporge: null }, "NESSUN ERRORE", "profondità + inclinazione della schiena + testa"],
+    ["di profilo, contorno non letto", { dorso: null }, "NESSUN ERRORE", "profondità + inclinazione della schiena + testa"],
   ];
   for (const [nome, come, esito, controllati] of casi) {
     const detto = [], righe = allena(squat(80), { ...come, opzioni: { parla: (testo, clip) => { if (/^n\d/.test(clip[0])) detto.push([testo, clip.length]); } } });
@@ -278,7 +279,7 @@ test("un errore visto resta un errore, anche se il resto non si vede", () => {
 });
 
 test("riepilogo: cosa si e' controllato, cosa no, e da che lato rifarlo", () => {
-  const fronte = allena(squat(80), { ruota: 0 }), profilo = allena(squat(80)), cieco = allena(squat(80), { sporge: null });
+  const fronte = allena(squat(80), { ruota: 0 }), profilo = allena(squat(80)), cieco = allena(squat(80), { dorso: null });
   const base = ["profondità", "inclinazione della schiena"];
   assert.deepEqual(riassumi(fronte), { si: [...base, "ginocchia", "talloni"], inParte: [], no: ["curva della schiena", "testa"],
     consigli: ["Fai una serie anche di lato: solo da lì si vedono curva della schiena e testa."] });
@@ -287,5 +288,5 @@ test("riepilogo: cosa si e' controllato, cosa no, e da che lato rifarlo", () => 
   assert.deepEqual(riassumi([...fronte, ...profilo]), { si: [...base, "ginocchia", "talloni", "curva della schiena", "testa"], inParte: [], no: [], consigli: [] });
   const misto = riassumi([...fronte, ...profilo, ...cieco]);
   assert.deepEqual([misto.inParte, misto.no], [["curva della schiena (4 su 8)"], []]);
-  assert.deepEqual(misto.consigli, ["Di lato scendi con calma e tieni tutto il corpo nell'inquadratura."]);
+  assert.deepEqual(misto.consigli, ["Di lato scendi con calma, tieni tutto il corpo nell'inquadratura e metti una maglia aderente."]);
 });

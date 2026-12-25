@@ -32,7 +32,11 @@ Con le braccia lungo i fianchi segue il braccio, se copre la schiena.
 
 Dallo stesso contorno viene l'esito "Schiena curva":
 quanto la schiena sporge in media oltre la retta tra spalle e vita (`sporgenza_schiena` nel CSV, `SOGLIA_SPORGENZA` in `web/engine.js`).
-La soglia viene dai video di due persone, una sola delle quali con la schiena curva: è provvisoria. Zaini e maglie molto larghe possono falsarla.
+La soglia viene dai video di due persone, una sola delle quali con la schiena curva: è provvisoria.
+Anche una maglia larga sporge così, ma è lontana dal busto già in piedi: "Schiena curva" vale solo se scendendo il contorno si allontana dal busto
+(`spessore_schiena` nel CSV, `SPESSORE_CRESCE` e `SPESSORE_MASSIMO` in `web/engine.js`). Se non si allontana, o si allontana troppo, la schiena non viene
+giudicata; lo stesso con uno zaino, che nel contorno fa un gradino. Per farla controllare serve una maglia aderente.
+Una maglia appena larga può ancora ingannare: nelle ultime prove con personaggi 3D è successo in 1 ripetizione dritta su 38 (prima 22).
 
 Sempre di profilo si controlla la testa: se per almeno un terzo della ripetizione è piegata in avanti oltre 15 gradi rispetto a quando si sta in piedi,
 l'esito è "Testa troppo bassa" (`testa_in_avanti_deg` nel CSV, `SOGLIA_COLLO_DEG` in `web/engine.js`).

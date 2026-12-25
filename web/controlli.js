@@ -19,7 +19,7 @@ export const VISIBILI = {
   profilo: ["profondità", "inclinazione della schiena", "curva della schiena", "testa"],
 };
 const LATO = { fronte: "di fronte", profilo: "di lato" };
-const COME = { fronte: "Di fronte scendi con calma, non girarti e tieni i piedi ben visibili.", profilo: "Di lato scendi con calma e tieni tutto il corpo nell'inquadratura." };
+const COME = { fronte: "Di fronte scendi con calma, non girarti e tieni i piedi ben visibili.", profilo: "Di lato scendi con calma, tieni tutto il corpo nell'inquadratura e metti una maglia aderente." };
 
 /** Riepilogo di un allenamento: { si, inParte, no, consigli }, testi gia' pronti. "In parte": da quel lato non sempre si e' visto. */
 export function riassumi(reps) {

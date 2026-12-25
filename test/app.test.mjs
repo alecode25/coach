@@ -55,7 +55,7 @@ const LATI = [
     controlli: [["Controllati", "Profondità, inclinazione della schiena, ginocchia, talloni"], ["Non controllati", "Curva della schiena, testa"]] },
   // MediaPipe finto non da' la sagoma: la curva della schiena non si puo' giudicare e l'app non deve dire "perfetti"
   { vista: "di profilo, senza sagoma e col suono spento", ruota: 90, suoni: [], esito: "NESSUN ERRORE", frase: "Nessun errore visto.",
-    consiglio: "Di lato scendi con calma e tieni tutto il corpo nell'inquadratura. Fai una serie anche di fronte: solo da lì si vedono ginocchia e talloni.",
+    consiglio: "Di lato scendi con calma, tieni tutto il corpo nell'inquadratura e metti una maglia aderente. Fai una serie anche di fronte: solo da lì si vedono ginocchia e talloni.",
     controlli: [["Controllati", "Profondità, inclinazione della schiena, testa"], ["Non controllati", "Ginocchia, talloni, curva della schiena"]] },
 ];
 for (const { vista, ruota, suoni, esito, frase, consiglio, controlli } of LATI) test(`tre squat ${vista}: li conta, li giudica, li salva e fa il riepilogo`, async () => {
