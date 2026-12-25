@@ -1,6 +1,7 @@
 // Motore biomeccanico dello squat: porting di squat_engine.py.
 // Nessuna dipendenza dal browser: riceve i landmark e restituisce stato e feedback.
 import { guardaASinistra } from "./sagoma.js";
+import { CONTROLLI, PERFETTO, SENZA_ERRORI, VISIBILI } from "./controlli.js";
 
 // ---------- Utilita' vettoriali ----------
 const sub = (a, b) => a.map((v, i) => v - b[i]);
@@ -496,6 +497,7 @@ export class SquatEngine {
     this.colli = [];
     this.ginocchia = [[], []];
     this.sporgenze = [];
+    this.fotogrammi = this.piediVisti = 0;
     this.ultimi = { tallone: [], valgo: [], schiena: [], calo: [] };
     this.feedbackText = "DISCESA...";
     this.feedbackTono = TONI.lavoro;
@@ -560,6 +562,7 @@ export class SquatEngine {
   }
 
   _misura(ginocchio, schiena, valgo, piedi, lati, corpo) {
+    this.fotogrammi++;
     const calo = this._stabile("calo", this._calo(corpo));
     // Solo vicino al punto piu' basso: se il ginocchio si piega in un momento e il bacino scende in un altro, non e' uno squat
     if (calo !== null && ginocchio < this.minKneeAngle + 10) this.maxCalo = Math.max(this.maxCalo, calo);
@@ -573,6 +576,7 @@ export class SquatEngine {
     const alzate = lati.filter((i) => i in piedi && i in this.baseline.talloni)
       .map((i) => (piedi[i] - this.baseline.talloni[i]) / (this.baseline.tibia2d[i] + 1e-6));
     if (alzate.length) {
+      this.piediVisti++;
       // Di profilo mediana su 9 fotogrammi: gli scatti del piede vengono scartati
       const v = this._stabile("tallone", mean(alzate) * this.baseline.tibia, this.profilo ? 9 : 3);
       if (v !== null) this.maxHeelLift = Math.max(this.maxHeelLift, v);
@@ -648,13 +652,27 @@ export class SquatEngine {
     const collo = this._colloRep();
     if (collo > SOGLIA_COLLO_DEG) errori.push("TESTA TROPPO BASSA");
 
-    const esito = errori.length ? errori.join(" + ") : "SQUAT PERFETTO";
+    // "Perfetto" solo se si e' misurato tutto quello che da questo lato si puo' vedere
+    const misurato = {
+      "POCO PROFONDO": true,
+      "SCHIENA TROPPO INCLINATA": true,
+      "GINOCCHIA IN DENTRO": !this.baseline.profilo && this.ginocchia.every((v) => v.length >= 4), // tutte e due
+      "TALLONI SOLLEVATI": !this.profilo && this.piediVisti >= this.fotogrammi / 2,
+      "SCHIENA CURVA": sporge !== null,
+      "TESTA TROPPO BASSA": collo !== null,
+    };
+    const controllati = Object.keys(CONTROLLI).filter((e) => misurato[e] || errori.includes(e)).map((e) => CONTROLLI[e]);
+    const vista = this.baseline.profilo ? "profilo" : "fronte";
+    const tutto = VISIBILI[vista].every((nome) => controllati.includes(nome));
+
+    const esito = errori.length ? errori.join(" + ") : tutto ? PERFETTO : SENZA_ERRORI;
     const principale = PRIORITA.find((e) => errori.includes(e));
     this.feedbackTono = principale ? TONI.errore : TONI.ok;
     this.feedbackText = `REP ${this.repCount}: ${principale ?? esito}`;
 
-    this.parla(`${this.repCount}, ${principale ? FRASI_ERRORI[principale] : "perfetto"}`,
-      [`n${this.repCount}`, principale ? CLIP_ERRORI[principale] : `perfetto${1 + (this.repCount % 3)}`]);
+    if (principale) this.parla(`${this.repCount}, ${FRASI_ERRORI[principale]}`, [`n${this.repCount}`, CLIP_ERRORI[principale]]);
+    else if (tutto) this.parla(`${this.repCount}, perfetto`, [`n${this.repCount}`, `perfetto${1 + (this.repCount % 3)}`]);
+    else this.parla(`${this.repCount}`, [`n${this.repCount}`]);
 
     this.salva({
       timestamp: Math.round(Date.now() / 10) / 100,
@@ -665,6 +683,8 @@ export class SquatEngine {
       min_knee_ratio: +this.minKneeAnkleRatio.toFixed(2),
       torso_excess_deg: +this.maxTorsoLeanExcess.toFixed(1),
       esito,
+      vista,
+      controllati: controllati.join(" + "),
       telefono_storto_deg: +this.pendenza.toFixed(1),
       ...(collo === null ? {} : { testa_in_avanti_deg: +collo.toFixed(1) }),
       ...(sporge === null ? {} : { sporgenza_schiena: +sporge.toFixed(3) }),

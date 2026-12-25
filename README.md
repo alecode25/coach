@@ -46,7 +46,16 @@ e tutti i punti vengono raddrizzati di quell'angolo prima di misurare schiena e 
 La lettura sbaglia di circa 3 gradi, a volte 5. Oltre 20 gradi l'app chiede di raddrizzarlo. Se il telefono si sposta durante la serie serve "Ricalibra".
 
 L'allenamento può essere a serie (ripetizioni e recupero a scelta, `web/obiettivo.js`) o libero, con profondità
-"mezzo squat" o "parallelo". Se gli errori sono più d'uno la voce dice solo il più importante; nel CSV restano tutti.
+"mezzo squat" o "parallelo". "Perfetto" vuol dire che da quel lato si è misurato tutto e non c'erano errori; se qualcosa non si vedeva
+l'esito è "Nessun errore" e la voce dice solo il numero. Il riepilogo elenca cosa è stato controllato e cosa no (`web/controlli.js`, colonne `vista` e `controllati` nel CSV):
+
+| Controllo | Di fronte | Di profilo |
+|---|---|---|
+| Profondità, inclinazione della schiena | sì | sì |
+| Ginocchia, talloni | sì | no |
+| Curva della schiena, testa | no | sì |
+
+Se gli errori sono più d'uno la voce dice solo il più importante; nel CSV restano tutti.
 
 Voci (clip generate con `strumenti/genera_voci.py`, tagliate e normalizzate nel volume):
 
