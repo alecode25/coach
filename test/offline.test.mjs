@@ -45,6 +45,8 @@ test("spenta la rete, l'app si riapre e l'allenamento parte", async () => {
   try {
     await pagina.goto(url);
     await allenatiDavantiAlMuro(pagina); // il primo allenamento salva i modelli
+    // Chrome tiene i modelli anche nella sua cache, che un telefono puo' svuotare: deve bastare quella di sw.js
+    await (await pagina.createCDPSession()).send("Network.clearBrowserCache");
     await spegniRete();
     await pagina.setOfflineMode(true);
     await pagina.reload();
