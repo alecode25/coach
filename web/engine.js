@@ -71,6 +71,7 @@ const MEMORIA_CALIB = 6; // secondi
 // Gradi: oltre si chiede di raddrizzare il telefono. Sotto si corregge sempre, anche di poco: ignorare le pendenze
 // piccole somma il loro errore a quello della lettura, circa 3 gradi, e uno squat giusto puo' risultare sbagliato
 const PENDENZA_MASSIMA = 20;
+const PIEGA_MINIMA = 40; // gradi del ginocchio in meno di quando si sta in piedi: sotto non e' una ripetizione
 const DURATA_MINIMA = 0.4; // secondi: uno squat svelto ne dura circa 0.5 tra discesa e risalita
 const SOGLIA_VALGO = 0.82;
 // Ginocchio rispetto alla punta del piede, di fronte, in lunghezze della gamba: negativo = verso l'interno.
@@ -135,10 +136,12 @@ function filoAPiombo(p2) {
 export const troppoStorto = (lm, aspect) => Math.abs(filoAPiombo(lm.map(({ x, y }) => [x * aspect, y]))) > PENDENZA_MASSIMA;
 
 export class SquatEngine {
-  /** parla(testo, clip) e salva(riga) sono callback opzionali fornite dall'app; profondita: "mezzo" o "parallelo". */
-  constructor({ parla = () => {}, salva = () => {}, profondita = "mezzo" } = {}) {
+  /** Callback opzionali fornite dall'app: parla(testo, clip), salva(riga) e arrivato(t), chiamata mentre si scende, appena si e'
+   *  alla profondita' scelta; t e' l'istante del fotogramma. profondita: "mezzo" o "parallelo". */
+  constructor({ parla = () => {}, salva = () => {}, arrivato = () => {}, profondita = "mezzo" } = {}) {
     this.parla = parla;
     this.salva = salva;
+    this.arrivato = arrivato;
     this.profondita = profondita in PROFONDITA ? profondita : "mezzo";
     this.repCount = 0;
     this.profilo = false;
@@ -447,6 +450,11 @@ export class SquatEngine {
     const escursione = inPiedi - this.minKneeAngle;
 
     if (this.state === "DISCESA") {
+      // Una volta sola, e non per un piede alzato o un movimento che poi non si conta
+      if (!this.segnalata && this._profondo(this.bottomHipKneeDiff, this.minKneeAngle) && this._piegato() && this._bacinoSceso()) {
+        this.segnalata = true;
+        this.arrivato(t);
+      }
       // Risalita confermata: 8 gradi sopra il minimo, per due fotogrammi di fila
       this.confermeSu = ginocchio > this.minKneeAngle + 8 ? this.confermeSu + 1 : 0;
       if (this.confermeSu >= 2) {
@@ -486,6 +494,7 @@ export class SquatEngine {
   _iniziaRep(t, ginocchio) {
     this.confermeSu = 0;
     this.state = "DISCESA";
+    this.segnalata = false; // gia' detto che si e' scesi abbastanza
     this.inizioRep = t;
     this.minKneeAngle = ginocchio;
     this.picco = ginocchio;
@@ -594,7 +603,7 @@ export class SquatEngine {
     this.state = "IDLE";
     this.piccoRiposo = 0;
     // Movimenti minimi o troppo rapidi non sono ripetizioni
-    if (t - this.inizioRep < DURATA_MINIMA || this.minKneeAngle > this.baseline.ginocchio - 40) {
+    if (t - this.inizioRep < DURATA_MINIMA || !this._piegato()) {
       if (this.rilettura) return;
       this.feedbackText = "Movimento troppo piccolo: non contato";
       this.feedbackTono = TONI.avviso;
@@ -609,6 +618,10 @@ export class SquatEngine {
     }
     this.repCount += 1;
     this._valutaRep();
+  }
+
+  _piegato() {
+    return this.minKneeAngle <= this.baseline.ginocchio - PIEGA_MINIMA;
   }
 
   _bacinoSceso() {
@@ -641,7 +654,8 @@ export class SquatEngine {
 
   _valutaRep() {
     const errori = [];
-    if (!this._profondo(this.bottomHipKneeDiff, this.minKneeAngle)) errori.push("POCO PROFONDO");
+    // Dopo il segnale il giudizio non cambia idea
+    if (!this.segnalata && !this._profondo(this.bottomHipKneeDiff, this.minKneeAngle)) errori.push("POCO PROFONDO");
     // Di profilo il piede non e' misurabile in modo affidabile: controllo solo di fronte
     if (!this.profilo && this.maxHeelLift > SOGLIA_TALLONE_M) errori.push("TALLONI SOLLEVATI");
     const dentro = this._ginocchioInDentro();
