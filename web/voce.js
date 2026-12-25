@@ -11,6 +11,7 @@ let attiva = leggi("squat_voce") !== "off";
 let conSuono = leggi("squat_suono") !== "off"; // segnale di profondita'
 let scelta = VOCI.includes(leggi("squat_voce_nome")) ? leggi("squat_voce_nome") : "serena";
 let audio = null;
+let uscitaVoce = null; // le clip passano da qui: si abbassano un attimo sotto il suono di profondita'
 let avvisa = () => {};
 let turno = 0; // ogni frase nuova annulla le precedenti ancora in attesa
 
@@ -24,14 +25,17 @@ export function sblocca() {
   // iPhone: senza questo l'interruttore silenzioso zittisce anche il coach
   try { if (navigator.audioSession) navigator.audioSession.type = "playback"; } catch { /* non supportato */ }
   const Ctx = window.AudioContext || window.webkitAudioContext;
-  if (!audio && Ctx) audio = new Ctx();
+  if (!audio && Ctx) {
+    audio = new Ctx();
+    uscitaVoce = audio.createGain();
+    uscitaVoce.connect(audio.destination);
+  }
   return audio && audio.state !== "running" ? audio.resume().catch(() => {}) : Promise.resolve();
 }
 
 // ---------- Clip registrate ----------
 const pacchetti = new Map(); // nome -> Promise<Map<clip, { buffer, inizio, lunga }>>
 let sorgenti = [];
-let fineClip = 0; // quando finisce la frase in corso, nel tempo di audio
 
 function carica(nome) {
   if (!pacchetti.has(nome)) {
@@ -62,7 +66,6 @@ export function preparaVoce() {
 function fermaClip() {
   for (const s of sorgenti) { try { s.stop(); } catch { /* gia' finita */ } }
   sorgenti = [];
-  fineClip = 0;
 }
 
 const MARGINE = 0.06; // le clip hanno silenzio attorno: assorbe il ritardo dei decoder mp3
@@ -79,32 +82,40 @@ async function suona(clip, mio) {
     const { buffer, inizio, lunga } = raccolta.get(nome);
     const s = audio.createBufferSource();
     s.buffer = buffer;
-    s.connect(audio.destination);
+    s.connect(uscitaVoce);
     s.start(t, inizio - MARGINE, lunga + 2 * MARGINE);
     sorgenti.push(s);
     t += lunga + 0.1;
   }
-  fineClip = t;
   avvisa("");
 }
 
-function nota(frequenza, volume, dura) {
-  const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime;
-  o.frequency.value = frequenza;
-  g.gain.setValueAtTime(volume, t);
-  g.gain.exponentialRampToValueAtTime(0.001, t + dura);
-  o.connect(g).connect(audio.destination);
-  o.start(t); o.stop(t + dura);
-}
 function bip() {
-  if (audio) nota(740, 0.25, 0.35);
+  if (!audio) return;
+  const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime;
+  o.frequency.value = 740;
+  g.gain.setValueAtTime(0.25, t);
+  g.gain.exponentialRampToValueAtTime(0.001, t + 0.35);
+  o.connect(g).connect(audio.destination);
+  o.start(t); o.stop(t + 0.35);
 }
 
-/** Si e' scesi abbastanza. Non ferma la voce: se sta parlando suona piu' piano, ma suona, perche' il silenzio vuol dire "scendi ancora". */
+const FORTE = 0.55; // circa 7 decibel sopra la voce
+/** Si e' scesi abbastanza: due note in salita, piu' acute della voce per sentirle a 2 o 3 metri. La frase in corso non si ferma,
+ *  ma per un terzo di secondo si abbassa: chi e' giu' aspetta questo suono per risalire. */
 export function suonaProfondita() {
   if (!attiva || !conSuono || audio?.state !== "running") return; // ad audio fermo resterebbe in coda e arriverebbe tardi
-  const parlando = audio.currentTime < fineClip || synth?.speaking;
-  nota(1320, parlando ? 0.08 : 0.3, 0.2);
+  const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime + 0.02;
+  uscitaVoce.gain.setTargetAtTime(0.2, t - 0.02, 0.006);
+  uscitaVoce.gain.setTargetAtTime(1, t + 0.3, 0.04);
+  o.frequency.setValueAtTime(1568, t);
+  o.frequency.setValueAtTime(2349, t + 0.1);
+  g.gain.setValueAtTime(0, t);
+  g.gain.linearRampToValueAtTime(FORTE, t + 0.005);
+  g.gain.setValueAtTime(FORTE, t + 0.2);
+  g.gain.exponentialRampToValueAtTime(0.001, t + 0.32);
+  o.connect(g).connect(audio.destination);
+  o.start(t); o.stop(t + 0.32);
 }
 
 // ---------- Sintesi vocale del dispositivo ----------
