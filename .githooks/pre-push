@@ -1,0 +1,8 @@
+#!/bin/sh
+# Prima di ogni push guarda i commit che non sono ancora su GitHub. Si attiva una volta sola con:
+#   git config core.hooksPath .githooks
+while read -r _ nuovo _; do
+  case "$nuovo" in
+    *[!0]*) node strumenti/controlla_file.mjs "$nuovo" --not --remotes=origin || exit 1 ;;
+  esac
+done

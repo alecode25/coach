@@ -53,6 +53,24 @@ Voci (clip generate con `strumenti/genera_voci.py`, tagliate e normalizzate nel 
 - Serena: [Piper it_IT-serena-high](https://huggingface.co/rhasspy/piper-voices/tree/main/it/it_IT/serena/high), CC BY 4.0
 - Giovanni: [Kyutai Pocket TTS](https://huggingface.co/kyutai/pocket-tts), CC BY 4.0, voce da Mozilla Common Voice
 
+## Controlli
+
+Ogni pull request verso `main` passa cinque controlli (`.github/workflows/controlli.yml`):
+
+- **Conteggio**: corpi finti fanno squat, alzano un piede, si girano, si danno il cambio; conto e giudizi devono restare giusti.
+- **App in Chrome**: l'app vera conta tre squat di un corpo finto, e parte con i modelli veri.
+- **Offline**: `web/sw.js` elenca tutti i file, la sua versione cambia quando cambia `web/`, e senza rete l'allenamento parte.
+- **Voci**: ogni frase registrata usata nel codice esiste per tutte le voci.
+- **Niente video o file pesanti**: il repo è pubblico.
+
+Sul computer servono Node 24 e Chrome:
+
+```
+cd test && npm ci && npm test
+```
+
+L'ultimo controllo su GitHub arriva a file già pubblicato. Per fermarlo prima del push, una volta sola: `git config core.hooksPath .githooks`
+
 ## Versione desktop (Python)
 
 ```
