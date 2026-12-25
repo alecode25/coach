@@ -1,5 +1,5 @@
 import { SquatEngine, troppoStorto } from "./engine.js";
-import { parla, zitto, sblocca, preparaVoce, accendiVoce, voceAttiva, scegliVoce, voceScelta, suAvviso } from "./voce.js";
+import { parla, zitto, sblocca, preparaVoce, accendiVoce, voceAttiva, scegliVoce, voceScelta, suonaProfondita, accendiSuono, suonoAttivo, suAvviso } from "./voce.js";
 import { attivaVetro } from "./vetro.js";
 import { Guardiano, Annunci, riquadro, inComune } from "./persona.js";
 import { Identita, leggiColori } from "./identita.js";
@@ -170,7 +170,7 @@ async function avvia() {
   evento = null;
   completo = false;
   nascondiEsito();
-  motore = new SquatEngine({ parla: parlaMotore, salva, profondita: obiettivo.profondita });
+  motore = new SquatEngine({ parla: parlaMotore, salva, arrivato, profondita: obiettivo.profondita });
   annunci.azzera(performance.now() / 1000);
   $("recupero").hidden = true;
   guardiano.azzera();
@@ -390,6 +390,11 @@ function parlaMotore(testo, clip) {
   parla(testo, clip);
 }
 
+/** Sceso abbastanza. I fotogrammi letti in ritardo (vedi sospesi) non suonano: ci si sarebbe gia' rialzati. */
+function arrivato(t) {
+  if (performance.now() / 1000 - t < 0.4) suonaProfondita();
+}
+
 function iniziaRecupero(t) {
   percorso.iniziaRecupero(t);
   sospesi.length = 0;
@@ -576,6 +581,15 @@ for (const radio of document.querySelectorAll('input[name="voce"]')) {
     parla("Ciao! Alleniamoci insieme.", ["prova"]);
   };
 }
+$("suono").checked = suonoAttivo();
+$("suono").onchange = () => {
+  const si = $("suono").checked;
+  accendiSuono(si);
+  if (!si) return;
+  accendiVoce(true); // con "Muto" non si sentirebbe
+  etichettaVoce();
+  sblocca().then(suonaProfondita);
+};
 const schede = [...document.querySelectorAll("[data-vista]")];
 const barra = document.querySelector("#casa .barra"), selettore = barra.querySelector(".selettore");
 const calmo = matchMedia("(prefers-reduced-motion: reduce)");

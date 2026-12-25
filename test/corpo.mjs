@@ -5,15 +5,15 @@ export const IN_PIEDI = 172; // gradi del ginocchio
 
 /** ginocchio: angolo della gamba d'appoggio; altro: angolo dell'altra gamba; gesto: "squat", "piede" (piegato dietro)
  *  o "ginocchio" (alzato davanti); ruota: 0 = di fronte, 90 = di profilo; testa: gradi in avanti rispetto alla schiena;
- *  schiena: gradi di cui il busto e' inclinato in avanti; ginocchia: metri di cui il sinistro e il destro si spostano verso sinistra. */
-export function corpo({ ginocchio = IN_PIEDI, altro = ginocchio, gesto = "squat", ruota = 90, testa = 0, schiena = (180 - ginocchio) / 4, ginocchia = [0, 0] } = {}) {
+ *  schiena: gradi di cui il busto e' inclinato in avanti; tibia: gradi di cui e' inclinata la tibia; ginocchia: metri di cui il sinistro e il destro si spostano verso sinistra. */
+export function corpo({ ginocchio = IN_PIEDI, altro = ginocchio, gesto = "squat", ruota = 90, testa = 0, schiena = (180 - ginocchio) / 4, tibia = (180 - ginocchio) / 2, ginocchia = [0, 0] } = {}) {
   const c = Math.cos(ruota * GRADI), s = Math.sin(ruota * GRADI);
   const punti = Array.from({ length: 33 }, () => ({ x: 0, y: 0, z: 0, visibility: 0.95 }));
   // a = avanti, y = verso il basso, lato = verso la sinistra di chi si allena
   const metti = (i, [a, y], lato) => { punti[i] = { x: lato * c + a * s, y, z: lato * s - a * c, visibility: 0.95 }; };
-  const piega = ((180 - ginocchio) * GRADI) / 2, inclina = schiena * GRADI;
-  const gin = [TIBIA * Math.sin(piega), -TIBIA * Math.cos(piega)];
-  const anca = [gin[0] - FEMORE * Math.sin(piega), gin[1] - FEMORE * Math.cos(piega)];
+  const avanti = tibia * GRADI, dietro = (180 - ginocchio - tibia) * GRADI, inclina = schiena * GRADI;
+  const gin = [TIBIA * Math.sin(avanti), -TIBIA * Math.cos(avanti)];
+  const anca = [gin[0] - FEMORE * Math.sin(dietro), gin[1] - FEMORE * Math.cos(dietro)];
   const spalla = [anca[0] + BUSTO * Math.sin(inclina), anca[1] - BUSTO * Math.cos(inclina)];
   let gin2 = gin, piede2 = [0, 0];
   if (gesto === "piede") {

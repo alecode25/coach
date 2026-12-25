@@ -96,6 +96,61 @@ test("squat poco profondo: contato ma segnalato, e il parallelo chiede di piu'",
   assert.equal(esiti(allena(squat(105), { opzioni: { profondita: "parallelo" } })), "POCO PROFONDO");
 });
 
+/** Allenamento con i segnali di profondita': righe, istanti dei segnali e ripetizione in cui arrivano. */
+function conSegnali(gesto, { opzioni, ...come } = {}) {
+  const istanti = [], reps = [];
+  let fatte = 0;
+  const righe = allena(gesto, { ...come, ogni: (m) => { fatte = m.repCount; }, opzioni: { ...opzioni, arrivato: (t) => { istanti.push(t); reps.push(fatte + 1); } } });
+  return { righe, istanti, reps };
+}
+const profonde = (righe) => righe.filter((r) => !r.esito.includes("POCO PROFONDO")).map((r) => r.rep);
+
+test("segnale di profondita': una volta per ripetizione, appena si arriva e prima di risalire", () => {
+  for (const [profondita, ruota, soglia] of [["mezzo", 0, 110], ["mezzo", 90, 110], ["parallelo", 0, 85], ["parallelo", 90, 100]]) {
+    for (const letto of ruota ? [undefined] : [undefined, LETTO_MALE]) {
+      const { istanti, reps } = conSegnali(squat(70), { ruota, letto, opzioni: { profondita } }), dove = `${profondita}, ruotato ${ruota}, ${letto ? "letto male" : "letto bene"}`;
+      assert.deepEqual(reps.slice(0, 4), [1, 2, 3, 4], dove); // la quinta resta a meta'
+      istanti.forEach((t, i) => {
+        const arrivo = 3 + 3 * i + (3 * Math.acos(1 - (2 * (IN_PIEDI - soglia)) / (IN_PIEDI - 70))) / (2 * Math.PI); // il ginocchio passa dalla soglia
+        assert.ok(Math.abs(t - arrivo) < 0.2 && t < 4.5 + 3 * i, `${dove}: soglia a ${arrivo.toFixed(2)} s, segnale a ${t.toFixed(2)} s`);
+      });
+    }
+  }
+});
+
+test("segnale di profondita': solo se poi la ripetizione risulta abbastanza profonda, anche al limite e con punti che tremano", () => {
+  let si = 0, no = 0;
+  for (const profondita of ["mezzo", "parallelo"]) {
+    for (const [h, d] of [[0.3, 1.5], [1.6, 3.5]]) {
+      for (const ruota of [0, 90]) {
+        for (const fermo of [0.5, 3]) {
+          for (let angolo = 76; angolo <= 124; angolo += 4) {
+            const { righe, reps } = conSegnali(squat(angolo), { ruota, fermo, aspect: 16 / 9, immagine: fotocamera(h, d), opzioni: { profondita } });
+            assert.deepEqual(reps.filter((n) => n <= righe.length), profonde(righe), `${profondita}, altezza ${h}, ruotato ${ruota}, fermo ${fermo}, ginocchio ${angolo}`);
+            si += profonde(righe).length;
+            no += righe.length - profonde(righe).length;
+          }
+        }
+      }
+    }
+  }
+  assert.ok(si > 100 && no > 100, `servono casi da tutte e due le parti: ${si} profonde, ${no} no`);
+});
+
+test("dopo il segnale il giudizio non cambia idea: si siede all'indietro fino alla profondita' scelta, poi porta avanti le ginocchia", () => {
+  const gesto = (q) => ({ ...squat(102)(q), tibia: 4 - 12 * q + 18 * Math.max(0, (q - 0.98) / 0.02) });
+  const { righe, reps } = conSegnali(gesto, { opzioni: { profondita: "parallelo" } });
+  assert.deepEqual(reps.slice(0, 4), [1, 2, 3, 4]);
+  assert.ok(righe.every((r) => r.hip_knee_diff_m > 0.07 && r.min_knee_angle > 100), "nel punto piu' basso le anche sono risalite: altrimenti questa prova non prova niente");
+  assert.deepEqual(profonde(righe), [1, 2, 3, 4]);
+});
+
+test("segnale di profondita': niente per un piede alzato, un ginocchio alzato, chi si gira o si inchina", () => {
+  for (const gesto of [PIEDE, GINOCCHIO, (q) => ({ ruota: 90 * q }), (q) => ({ schiena: 70 * q })]) {
+    for (const ruota of [0, 90]) for (const fermo of [0.5, 3]) assert.deepEqual(conSegnali(gesto, { ruota, fermo }).istanti, []);
+  }
+});
+
 test("testa bassa: segnalata di profilo", () => {
   assert.equal(esiti(allena((q) => ({ ...squat(80)(q), testa: 50 * q }))), "TESTA TROPPO BASSA");
 });

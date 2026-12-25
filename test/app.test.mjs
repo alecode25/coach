@@ -22,15 +22,27 @@ export const ObjectDetector = { createFromOptions: async () => ({ detectForVideo
   { boundingBox: { originX: 0, originY: 0, width: v.videoWidth, height: v.videoHeight }, categories: [{ categoryName: "person", score: 0.9 }] },
 ] }) }) };`;
 
+/** Segna ogni suono (le voci registrate non sono oscillatori): quante ripetizioni c'erano gia' e a che volume. */
+function ascolta() {
+  window.suoni = [];
+  const { start } = AudioScheduledSourceNode.prototype, { setValueAtTime } = AudioParam.prototype;
+  let volume = null;
+  AudioParam.prototype.setValueAtTime = function (v, t) { volume = v; return setValueAtTime.call(this, v, t); };
+  AudioScheduledSourceNode.prototype.start = function (t) {
+    if (this instanceof OscillatorNode) window.suoni.push({ hz: this.frequency.value, rep: +document.querySelector("#numero").textContent, volume });
+    return start.call(this, t);
+  };
+}
+
 const LATI = [
-  { vista: "di fronte", ruota: 0, esito: "SQUAT PERFETTO", frase: "Tutti perfetti.", consiglio: "Fai una serie anche di lato: solo da lì si vedono curva della schiena e testa.",
+  { vista: "di fronte", ruota: 0, suoni: [0, 1, 2], esito: "SQUAT PERFETTO", frase: "Tutti perfetti.", consiglio: "Fai una serie anche di lato: solo da lì si vedono curva della schiena e testa.",
     controlli: [["Controllati", "Profondità, inclinazione della schiena, ginocchia, talloni"], ["Non controllati", "Curva della schiena, testa"]] },
   // MediaPipe finto non da' la sagoma: la curva della schiena non si puo' giudicare e l'app non deve dire "perfetti"
-  { vista: "di profilo, senza sagoma", ruota: 90, esito: "NESSUN ERRORE", frase: "Nessun errore visto.",
+  { vista: "di profilo, senza sagoma e col suono spento", ruota: 90, suoni: [], esito: "NESSUN ERRORE", frase: "Nessun errore visto.",
     consiglio: "Di lato scendi con calma e tieni tutto il corpo nell'inquadratura. Fai una serie anche di fronte: solo da lì si vedono ginocchia e talloni.",
     controlli: [["Controllati", "Profondità, inclinazione della schiena, testa"], ["Non controllati", "Ginocchia, talloni, curva della schiena"]] },
 ];
-for (const { vista, ruota, esito, frase, consiglio, controlli } of LATI) test(`tre squat ${vista}: li conta, li giudica, li salva e fa il riepilogo`, async () => {
+for (const { vista, ruota, suoni, esito, frase, consiglio, controlli } of LATI) test(`tre squat ${vista}: li conta, li giudica, li salva e fa il riepilogo`, async () => {
   const { pagina, url, errori, chiudi } = await apri();
   try {
     await pagina.setBypassServiceWorker(true); // altrimenti le richieste non passano da qui
@@ -41,7 +53,14 @@ for (const { vista, ruota, esito, frase, consiglio, controlli } of LATI) test(`t
       else if (r.url().startsWith("https://storage.googleapis.com/")) r.respond({ ...risposta, body: "modello" });
       else r.continue();
     });
+    await pagina.evaluateOnNewDocument(ascolta);
     await pagina.goto(url);
+    if (!suoni.length) {
+      await pagina.click('[data-vista="voce"]');
+      await pagina.click("#suono");
+      await pagina.reload();
+      assert.equal(await pagina.$eval("#suono", (e) => e.checked), false, "la scelta non resta salvata");
+    }
     await pagina.evaluate(() => document.querySelector('input[name="modo"][value="libero"]').click());
     await pagina.click("#btnAvvia");
     const conto = () => pagina.$eval("#numero", (e) => e.textContent);
@@ -60,6 +79,42 @@ for (const { vista, ruota, esito, frase, consiglio, controlli } of LATI) test(`t
     assert.equal(testo, frase);
     assert.deepEqual(dati, controlli);
     assert.equal(nota, consiglio);
+    assert.deepEqual(await pagina.evaluate(() => window.suoni.map((s) => s.rep)), suoni, "un suono per ripetizione, prima che venga contata");
+    assert.deepEqual(errori, []);
+  } finally { await chiudi(); }
+});
+
+test("suono di profondita': non ferma la voce, mentre parla e' piu' piano, e con Muto o spento tace", async () => {
+  const { pagina, url, errori, chiudi } = await apri();
+  try {
+    await pagina.evaluateOnNewDocument(ascolta);
+    await pagina.goto(url);
+    await pagina.click('[data-vista="voce"]');
+    await pagina.click("#suono"); // spento
+    await pagina.click("#suono"); // riacceso: si fa sentire
+    await pagina.waitForFunction(() => window.suoni.length === 1, { timeout: 5000 });
+    const { durante, dopo, muto, spento, fermate } = await pagina.evaluate(async () => {
+      const voce = await import("./voce.js"), aspetta = (ms) => new Promise((ok) => setTimeout(ok, ms));
+      const { stop } = AudioScheduledSourceNode.prototype, prova = () => { const n = window.suoni.length; voce.suonaProfondita(); return window.suoni.slice(n).map((s) => s.volume); };
+      let fermate = 0;
+      AudioScheduledSourceNode.prototype.stop = function (...a) { if (this instanceof AudioBufferSourceNode) fermate++; return stop.apply(this, a); };
+      await voce.preparaVoce();
+      voce.parla("Ciao! Alleniamoci insieme.", ["prova"]); // dura 2,3 secondi
+      await aspetta(500);
+      const durante = prova(), fermateDurante = fermate;
+      await aspetta(2600);
+      const dopo = prova();
+      voce.accendiVoce(false);
+      const muto = prova();
+      voce.accendiVoce(true);
+      voce.accendiSuono(false);
+      return { durante, dopo, muto, spento: prova(), fermate: fermateDurante };
+    });
+    assert.equal(fermate, 0, "la frase viene interrotta");
+    assert.equal(durante.length, 1);
+    assert.equal(dopo.length, 1);
+    assert.ok(durante[0] < dopo[0] / 2, `volume ${durante[0]} mentre parla, ${dopo[0]} dopo`);
+    assert.deepEqual([muto, spento], [[], []]);
     assert.deepEqual(errori, []);
   } finally { await chiudi(); }
 });
