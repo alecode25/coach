@@ -40,11 +40,21 @@ test("se cambia un file di web/ cambia anche la versione della cache", (t) => {
   assert.notEqual(versione(sw), versione(git("show", `${partenza}:web/sw.js`)), `in web/sw.js aumenta il numero di APP: sono cambiati ${cambiati.join(", ")}`);
 });
 
+/** sw.js salva i modelli mentre l'app li sta gia' usando: spegnere la rete a meta' ne fa perdere uno. */
+async function modelliSalvati(pagina) {
+  await pagina.waitForFunction(async () => {
+    const chiesti = performance.getEntriesByType("resource").map((r) => r.name).filter((u) => /@mediapipe|mediapipe-models/.test(u));
+    const ultimo = chiesti.some((u) => u.endsWith(".tflite")); // il rilevatore si scarica dopo la posa
+    return ultimo && (await Promise.all(chiesti.map((u) => caches.match(u)))).every(Boolean);
+  }, { timeout: 30000, polling: 200 }).catch(() => assert.fail("sw.js non ha salvato tutti i modelli"));
+}
+
 test("spenta la rete, l'app si riapre e l'allenamento parte", async () => {
   const { pagina, url, errori, spegniRete, chiudi } = await apri();
   try {
     await pagina.goto(url);
     await allenatiDavantiAlMuro(pagina); // il primo allenamento salva i modelli
+    await modelliSalvati(pagina);
     // Chrome tiene i modelli anche nella sua cache, che un telefono puo' svuotare: deve bastare quella di sw.js
     await (await pagina.createCDPSession()).send("Network.clearBrowserCache");
     await spegniRete();
