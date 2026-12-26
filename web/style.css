@@ -81,17 +81,24 @@ h2 { font-size: 20px; line-height: 1.2; font-weight: 700; }
 #settimana .zero i { background: var(--rialzo); }
 #settimana .oggi { color: var(--testo); font-weight: 800; }
 
-#obiettivo { padding: 0; }
-#obiettivo > :not(summary) { margin-inline: 20px; }
-#obiettivo summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 20px; list-style: none; cursor: pointer; border-radius: 24px; }
-#obiettivo summary::-webkit-details-marker { display: none; }
-#obiettivo summary span { display: grid; }
-#obiettivo summary b { font-size: 22px; line-height: 1.2; font-weight: 800; letter-spacing: -.01em; }
-#obiettivo summary small { color: var(--grigio); font-size: 16px; }
-#obiettivo summary svg { flex: none; color: var(--acqua); transition: rotate .2s; }
-#obiettivo[open] summary svg { rotate: 180deg; }
-#obiettivo h3 { margin-top: 16px; margin-bottom: 8px; font-size: 17px; font-weight: 700; }
-#obiettivo .nota { margin-top: 10px; margin-bottom: 18px; }
+.tendina { padding: 0; }
+.tendina > :not(summary) { margin-inline: 20px; }
+.tendina summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 20px; list-style: none; cursor: pointer; border-radius: 24px; }
+.tendina summary::-webkit-details-marker { display: none; }
+.tendina summary span { display: grid; }
+.tendina summary b { font-size: 22px; line-height: 1.2; font-weight: 800; letter-spacing: -.01em; }
+.tendina summary small { color: var(--grigio); font-size: 16px; }
+.tendina summary svg { flex: none; color: var(--acqua); transition: rotate .2s; }
+.tendina[open] summary svg { rotate: 180deg; }
+.tendina h3 { margin-top: 16px; margin-bottom: 8px; font-size: 17px; font-weight: 700; }
+.tendina .nota { margin-top: 10px; margin-bottom: 18px; }
+#suMisura .nota { margin-block: 0 8px; }
+.lato { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 66px; border-top: 1px solid var(--rialzo); }
+.lato span { display: grid; }
+.lato b { font-weight: 700; }
+.lato small { color: var(--grigio); font-size: 15px; }
+.lato button { flex: none; }
+#btnTogliProve { width: calc(100% - 40px); border-top: 1px solid var(--rialzo); padding: 12px 0; text-align: left; color: var(--grigio); }
 .scelta { border: 0; padding: 4px; min-width: 0; display: grid; grid-template-columns: 1fr 1fr; border-radius: 18px; background: var(--rialzo); }
 .scelta label { position: relative; cursor: pointer; }
 .scelta input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
@@ -101,7 +108,7 @@ h2 { font-size: 20px; line-height: 1.2; font-weight: 700; }
 #obNumeri { padding-top: 8px; }
 .passo { display: grid; grid-template-columns: 1fr 46px 92px 46px; align-items: center; padding: 8px 0; }
 .passo + .passo { border-top: 1px solid var(--rialzo); }
-.passo button { width: 46px; height: 46px; border-radius: 50%; background: var(--rialzo); color: var(--acqua); font-size: 26px; line-height: 1; font-weight: 700; transition: transform .12s; }
+.passo button:not(.testuale) { width: 46px; height: 46px; border-radius: 50%; background: var(--rialzo); color: var(--acqua); font-size: 26px; line-height: 1; font-weight: 700; transition: transform .12s; }
 .passo button:active { transform: scale(.92); }
 .passo button:disabled { opacity: .35; cursor: default; }
 .passo output { text-align: center; font-size: 21px; font-weight: 800; font-variant-numeric: tabular-nums; }
@@ -223,7 +230,7 @@ video, canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-
 dialog { margin: auto; width: min(420px, calc(100vw - 32px)); padding: 26px 22px 22px; border: 0; border-radius: 30px; background: var(--scheda); color: var(--testo); }
 dialog::backdrop { background: rgb(0 0 0 / .7); }
 dialog h2 { font-size: 40px; font-weight: 800; letter-spacing: -.02em; }
-#rTesto { font-size: 19px; color: var(--grigio); margin-top: 4px; }
+#rTesto, #pTesto { font-size: 19px; color: var(--grigio); margin-top: 4px; }
 #rErrori { margin-top: 18px; }
 #rErrori li { display: flex; justify-content: space-between; padding: 11px 0; border-top: 1px solid var(--rialzo); }
 #rErrori b { font-variant-numeric: tabular-nums; }
@@ -238,17 +245,33 @@ dialog h2 { font-size: 40px; font-weight: 800; letter-spacing: -.02em; }
 .barre div { flex: var(--n) 1 0; max-width: calc(var(--n) * 26px); display: flex; align-items: flex-end; gap: 2px; min-width: 0; }
 .barre i { flex: 1 1 0; min-width: 0; max-width: 24px; height: calc(var(--v) * 100%); border-radius: 3px 3px 0 0; background: var(--acqua); }
 .barre:has(.scelta) i:not(.scelta) { opacity: .45; }
-#rControlli div { padding: 11px 0; border-top: 1px solid var(--rialzo); }
+#rControlli div, #pLimiti div { padding: 11px 0; border-top: 1px solid var(--rialzo); }
 #rControlli dt { color: var(--grigio); font-size: 15px; }
 #rConsiglio { padding-top: 11px; border-top: 1px solid var(--rialzo); color: var(--testo); }
+#pLimiti { margin: 18px 0 14px; }
+#pLimiti div { display: flex; justify-content: space-between; gap: 12px; }
+#pLimiti dd { color: var(--grigio); text-align: right; }
+#rVeri { padding-top: 12px; border-top: 1px solid var(--rialzo); }
+#rConsiglio + #rVeri { margin-top: 12px; }
+#rVeri h3 { font-size: 17px; font-weight: 700; }
+#rVeri .passo { grid-template-columns: 46px 64px 46px 1fr; padding-bottom: 0; }
+#rVeri .testuale { justify-self: end; }
+#rVeri .testuale:disabled { color: var(--grigio); cursor: default; }
+/* Raccolta dati: dopo la serie resta solo la domanda */
+.soloVeri > :not(#rTitolo, #rVeri, form) { display: none; }
+.soloVeri #rVeri { margin-top: 18px; }
+.raccolta { display: grid; gap: 14px; }
+.raccolta label { display: grid; grid-template-columns: 1fr 1.6fr; align-items: center; gap: 12px; font-weight: 700; }
+.raccolta label:has([name="tipo"]) { grid-template-columns: 1fr; gap: 6px; }
+.raccolta select, .raccolta input { min-width: 0; min-height: 46px; padding: 0 12px; border: 0; border-radius: 14px; background: var(--rialzo); color: var(--testo); font: inherit; }
 /* Su schermi bassi il testo scorre e il pulsante resta in vista */
 dialog form { position: sticky; bottom: 0; margin-top: 20px; background: var(--scheda); box-shadow: 0 -10px var(--scheda), 0 22px var(--scheda); }
 
 @media (min-width: 900px) {
   .vista { max-width: 1000px; column-gap: 40px; }
   .vista > h1 { grid-column: 1 / -1; }
-  #v-allenati { grid-template-columns: 1.2fr 1fr; grid-template-rows: auto auto auto auto 1fr; }
-  .scheda.oggi { grid-row: 2 / 6; align-self: start; }
+  #v-allenati { grid-template-columns: 1.2fr 1fr; grid-template-rows: auto auto auto auto auto 1fr; }
+  .scheda.oggi { grid-row: 2 / 7; align-self: start; }
   .prepara { padding-inline: 0; }
   #v-voce { max-width: 560px; }
   #dati { grid-template-columns: 1fr 1fr; align-items: start; }

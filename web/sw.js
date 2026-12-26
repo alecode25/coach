@@ -1,10 +1,11 @@
 // App: prima la rete, poi la cache (gli aggiornamenti arrivano subito, offline funziona).
 // MediaPipe e i suoi modelli: indirizzi con versione fissa, quindi prima la cache.
-const APP = "squat-app-v23", MODELLI = "squat-modelli-v1";
-const FILE = ["./", "style.css", "app.js", "engine.js", "voce.js", "vetro.js", "persona.js", "identita.js", "obiettivo.js", "modelli.js", "scheletro.js", "sagoma.js", "verticale.js", "controlli.js", "ritmo.js", "manifest.webmanifest",
+const APP = "squat-app-v24", MODELLI = "squat-modelli-v1";
+const FILE = ["./", "style.css", "app.js", "engine.js", "voce.js", "vetro.js", "persona.js", "identita.js", "obiettivo.js", "modelli.js", "scheletro.js", "sagoma.js", "verticale.js", "controlli.js", "ritmo.js", "limiti.js", "prova.js", "raccolta.js", "manifest.webmanifest",
   "fonts/sofia.woff2", "icons/icon-192.png",
   "voci/serena.mp3", "voci/serena.json", "voci/serena-guida.mp3", "voci/serena-guida.json",
-  "voci/serena-correzioni.mp3", "voci/serena-correzioni.json", "voci/serena-ritmo.mp3", "voci/serena-ritmo.json"];
+  "voci/serena-correzioni.mp3", "voci/serena-correzioni.json", "voci/serena-ritmo.mp3", "voci/serena-ritmo.json",
+  "voci/serena-prova.mp3", "voci/serena-prova.json"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(APP).then((c) => c.addAll(FILE)).then(() => self.skipWaiting()));

@@ -41,7 +41,7 @@
       </div>
       <div id="settimana" role="img"></div>
     </section>
-    <details id="obiettivo" class="scheda">
+    <details id="obiettivo" class="scheda tendina">
       <summary><span><b id="obTitolo"></b><small id="obDettagli"></small></span><svg aria-hidden="true"><use href="#i-apri"/></svg></summary>
       <fieldset class="scelta"><legend class="nascosto">Tipo di allenamento</legend>
         <label><input type="radio" name="modo" value="serie"><span>A serie</span></label>
@@ -61,6 +61,13 @@
         <label><input type="radio" name="profondita" value="parallelo"><span>Parallelo</span></label>
       </fieldset>
       <p class="nota">Parallelo: cosce quasi parallele a terra.</p>
+    </details>
+    <details id="suMisura" class="scheda tendina">
+      <summary><span><b>Limiti su misura</b><small id="smDettagli"></small></span><svg aria-hidden="true"><use href="#i-apri"/></svg></summary>
+      <p class="nota">Fai 5 squat bene: l'app impara i tuoi valori e ti giudica su quelli. Senza prova i limiti sono uguali per tutti.</p>
+      <div class="lato"><span><b>Di fronte</b><small></small></span><button type="button" class="testuale" data-prova="fronte"></button></div>
+      <div class="lato"><span><b>Di lato</b><small></small></span><button type="button" class="testuale" data-prova="profilo"></button></div>
+      <button type="button" id="btnTogliProve" class="testuale" hidden>Torna ai limiti di tutti</button>
     </details>
     <button id="btnAvvia" class="primario">Inizia allenamento</button>
     <p id="errore" role="alert" hidden></p>
@@ -157,6 +164,18 @@
   </section>
   <dl id="rControlli"></dl>
   <p id="rConsiglio" class="nota" hidden></p>
+  <section id="rVeri" aria-labelledby="rVeriT">
+    <h3 id="rVeriT">Quanti ne hai fatti davvero?</h3>
+    <div class="passo"><button type="button" id="btnVeriMeno" aria-label="Uno di meno">−</button><output id="vVeri" aria-labelledby="rVeriT"></output><button type="button" id="btnVeriPiu" aria-label="Uno di più">+</button><button type="button" id="btnVeri" class="testuale"></button></div>
+  </section>
+  <form method="dialog"><button id="btnChiudi" class="primario">Chiudi</button></form>
+</dialog>
+
+<dialog id="provaEsito" aria-labelledby="pTitolo">
+  <h2 id="pTitolo">Prova riuscita</h2>
+  <p id="pTesto"></p>
+  <dl id="pLimiti"></dl>
+  <button type="button" id="btnProvaAltro" class="secondario"></button>
   <form method="dialog"><button class="primario">Chiudi</button></form>
 </dialog>
 
