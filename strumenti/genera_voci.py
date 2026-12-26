@@ -8,7 +8,7 @@ Giovanni: Kyutai Pocket TTS italiano (CC BY 4.0) pip install pocket-tts soundfil
 
 Con "guida" in fondo genera <voce>-guida.mp3/.json: le frasi su serie, recupero e inquadratura,
 separate per poterle rifare senza toccare numeri e correzioni. Con "correzioni" genera <voce>-correzioni:
-le correzioni aggiunte dopo le prime.
+le correzioni aggiunte dopo le prime. Con "ritmo" genera <voce>-ritmo.
 Modello di Serena: https://huggingface.co/rhasspy/piper-voices/tree/main/it/it_IT/serena/high
 """
 import json
@@ -56,11 +56,14 @@ CORREZIONI = {
     "testa": ["Tieni la testa in linea con la schiena.", "Non piegare il collo, guarda avanti."],
     "storto": ["Metti il telefono più dritto.", "Il telefono è storto, mettilo dritto."],
 }
-GRUPPI = {"guida": GUIDA, "correzioni": CORREZIONI}
+RITMO = {
+    "piano": ["Scendi più piano.", "Prova a scendere più piano.", "Rallenta quando scendi."],
+}
+GRUPPI = {"guida": GUIDA, "correzioni": CORREZIONI, "ritmo": RITMO}
 NUMERO = ["Siamo a {n}.", "E sono {n}.", "Siamo a quota {n}.", "Siamo arrivati a {n}."]
 SCELTE = {
-    "serena": {"ginocchia": 1, "talloni": 1, "n2": 1, "n6": 1, "n8": 1, "n13": 1, "n16": 1, "n19": 1, "n34": 1},
-    "giovanni": {"profondo": 1, "talloni": 1, "ginocchia": 1, "n8": 1, "n11": 2, "n16": 1, "n20": 1, "recupera": 1},
+    "serena": {"ginocchia": 1, "talloni": 1, "n2": 1, "n6": 1, "n8": 1, "n13": 1, "n16": 1, "n19": 1, "n34": 1, "piano": 1},
+    "giovanni": {"profondo": 1, "talloni": 1, "ginocchia": 1, "n8": 1, "n11": 2, "n16": 1, "n20": 1, "recupera": 1, "piano": 1},
 }
 
 

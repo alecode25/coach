@@ -72,6 +72,13 @@ Se gli errori sono più d'uno la voce dice solo il più importante; nel CSV rest
 Mentre si scende, un suono breve avvisa appena si è alla profondità scelta: una volta sola per ripetizione, e dopo il suono il giudizio non può più essere "Poco profondo".
 Se la voce sta parlando non si ferma, ma si abbassa per un terzo di secondo: il suono si deve sentire sopra. Si spegne dalla scheda Voce; "Muto", durante l'allenamento, spegne voce e suono.
 
+Di ogni ripetizione si misurano i tempi (`web/ritmo.js`, colonne `discesa_s`, `risalita_s` e `risalita_gradi_s` nel CSV), tra un decimo e nove decimi della discesa
+e nella prima metà della risalita: in cima e in fondo ci si muove appena. Se manca un pezzo del movimento restano vuoti.
+Due discese di fila sotto 0,35 secondi e la voce dice di scendere più piano, al massimo ogni 3 ripetizioni: è un consiglio, non un errore, e lo squat resta giusto.
+La stanchezza si cerca serie per serie, da 6 ripetizioni in su, confrontando le ultime con le prime: risalita più lenta di almeno il 30% o ginocchia piegate almeno 15 gradi in meno.
+Non si dice durante la serie, ma nel recupero e nel riepilogo, che mostra anche l'andamento di velocità e profondità (toccando una barra se ne legge il valore).
+Nei video veri nessuno era stanco e nessuno scendeva troppo in fretta: tutte queste soglie sono provvisorie.
+
 Voci (clip generate con `strumenti/genera_voci.py`, tagliate e normalizzate nel volume):
 
 - Serena: [Piper it_IT-serena-high](https://huggingface.co/rhasspy/piper-voices/tree/main/it/it_IT/serena/high), CC BY 4.0

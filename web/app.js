@@ -7,6 +7,7 @@ import { LIMITI, Percorso, leggiObiettivo, salvaObiettivo, durata, orologio } fr
 import { Sagoma } from "./sagoma.js";
 import { leggiVerticale } from "./verticale.js";
 import { PERFETTO, pulita, riassumi } from "./controlli.js";
+import { descrivi, mediana, stanchezza, troppoVeloce, velocitaRelativa } from "./ritmo.js";
 import { Scheletro } from "./scheletro.js";
 import { caricaPosa, caricaOggetti, anticipa, suProgresso, guardaPosa, istante, nero } from "./modelli.js";
 
@@ -106,7 +107,8 @@ function disegnaCasa() {
 
 function scaricaCsv() {
   const colonne = ["timestamp", "rep", "min_knee_angle", "hip_knee_diff_m", "max_heel_lift_m",
-    "min_knee_ratio", "torso_excess_deg", "esito", "serie", "persona", "telefono_storto_deg", "testa_in_avanti_deg", "sporgenza_schiena", "spessore_schiena", "ginocchio_punta", "ginocchio_lato", "vista", "controllati"];
+    "min_knee_ratio", "torso_excess_deg", "esito", "serie", "persona", "telefono_storto_deg", "testa_in_avanti_deg", "sporgenza_schiena", "spessore_schiena", "ginocchio_punta", "ginocchio_lato", "vista", "controllati",
+    "discesa_s", "risalita_s", "risalita_gradi_s"];
   const righe = [colonne.join(","), ...log.map((r) => colonne.map((c) => JSON.stringify(r[c] ?? "")).join(","))];
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([righe.join("\n")], { type: "text/csv" }));
@@ -236,6 +238,7 @@ function termina(completato = false) {
     li.append(el("span", nome), el("b", n));
     return li;
   }));
+  disegnaAndamento(fatte);
   const { si, inParte, no, consigli } = riassumi(fatte);
   $("rControlli").replaceChildren(...[["Controllati", si], ["Controllati in parte", inParte], ["Non controllati", no]].filter(([, nomi]) => nomi.length).map(([titolo, nomi]) => {
     const riga = el("div");
@@ -244,6 +247,74 @@ function termina(completato = false) {
   }));
   mostraTesto($("rConsiglio"), consigli.join(" "));
   $("riepilogo").showModal();
+}
+
+// ---------- Andamento ----------
+const BARRE = 36; // quante ce ne stanno: con piu' ripetizioni ogni barra ne riassume alcune
+const perSerie = (reps) => [...new Set(reps.map((r) => r.serie))].map((n) => reps.filter((r) => r.serie === n));
+
+/** Una barra per ripetizione, serie dopo serie. Toccandola, o con le frecce, si legge il suo valore al posto della nota.
+ *  valori: uno per ripetizione, null se non misurato; alto(v): altezza della barra; leggi(v): il valore a parole. */
+function grafico(titolo, nota, reps, valori, alto, leggi) {
+  const box = el("div", "", "grafico"), barre = el("div", "", "barre"), testo = el("small", nota), passo = Math.ceil(reps.length / BARRE);
+  const massimo = Math.max(...valori.filter(Number.isFinite).map(alto)), voci = new Map();
+  let i = 0;
+  for (const serie of perSerie(reps)) {
+    const gruppo = el("div");
+    gruppo.style.setProperty("--n", Math.ceil(serie.length / passo));
+    for (let da = 0; da < serie.length; da += passo) {
+      const pezzo = serie.slice(da, da + passo), v = valori.slice(i, i += pezzo.length).filter(Number.isFinite), barra = el("i");
+      const quali = pezzo.length > 1 ? `squat ${pezzo[0].rep}-${pezzo.at(-1).rep}` : `squat ${pezzo[0].rep}`;
+      barra.style.setProperty("--v", v.length ? alto(mediana(v)) / massimo : 0);
+      voci.set(barra, `Serie ${serie[0].serie}, ${quali}: ${v.length ? leggi(mediana(v)) : "non misurato"}`);
+      gruppo.append(barra);
+    }
+    barre.append(gruppo);
+  }
+  const tutte = [...voci.keys()];
+  let scelta = null;
+  const scegli = (barra) => {
+    scelta?.classList.remove("scelta");
+    scelta = barra;
+    scelta?.classList.add("scelta");
+    testo.textContent = scelta ? voci.get(scelta) : nota;
+  };
+  // Le barre sono sottili: vale quella piu' vicina al dito, a qualunque altezza
+  const vicina = (x) => tutte.reduce((a, b) => { const d = (e) => { const r = e.getBoundingClientRect(); return Math.abs((r.left + r.right) / 2 - x); }; return d(b) < d(a) ? b : a; });
+  barre.onpointermove = (e) => scegli(vicina(e.clientX));
+  // Alzando il dito il valore resta, finche' non si tocca altro: il fuoco serve a questo. Se il dito scorre la pagina non era una scelta
+  barre.onpointerdown = (e) => { barre.focus({ preventScroll: true }); scegli(vicina(e.clientX)); };
+  barre.onpointerleave = (e) => { if (e.pointerType === "mouse") scegli(null); };
+  barre.onpointercancel = barre.onblur = () => scegli(null);
+  barre.onkeydown = (e) => {
+    const verso = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+    if (!verso) return;
+    e.preventDefault();
+    scegli(tutte[Math.min(tutte.length - 1, Math.max(0, scelta ? tutte.indexOf(scelta) + verso : 0))]);
+  };
+  barre.tabIndex = 0;
+  barre.setAttribute("role", "group");
+  barre.setAttribute("aria-label", `${titolo}, una barra per squat: usa le frecce`);
+  testo.setAttribute("aria-live", "polite");
+  box.append(el("h4", titolo), testo, barre);
+  return box;
+}
+
+/** Come sono cambiate velocita' e profondita' durante l'allenamento. Con pochi squat misurati non c'e' un andamento. */
+function disegnaAndamento(reps) {
+  const velocita = velocitaRelativa(reps), discese = reps.filter((r) => Number.isFinite(r.discesa_s)), veloci = discese.filter(troppoVeloce).length;
+  const abbastanza = reps.length >= 4 && velocita.filter(Number.isFinite).length >= 4;
+  $("rAndamento").hidden = !abbastanza;
+  if (!abbastanza) return;
+  const stanche = perSerie(reps).map((serie) => [serie[0].serie, stanchezza(serie)]).filter(([, s]) => s);
+  $("rStanchezza").replaceChildren(...stanche.map(([n, s]) => el("p", `Serie ${n}. ${descrivi(s)}`)),
+    ...(stanche.length ? [el("p", "Può essere stanchezza: fai qualche ripetizione in meno o recupera di più.", "nota")] : []));
+  $("rGrafici").replaceChildren(
+    grafico("Velocità in risalita", "100% = i tuoi primi squat", reps, velocita, (v) => v, (v) => `${Math.round(v)}%`),
+    grafico("Profondità", "Barra più alta = più in basso", reps, reps.map((r) => r.min_knee_angle), (v) => 180 - v, (v) => `ginocchio a ${Math.round(v)} gradi`));
+  const media = discese.reduce((s, r) => s + r.discesa_s, 0) / discese.length;
+  mostraTesto($("rDiscesa"), !discese.length ? "" : `Discesa: ${media.toLocaleString("it-IT", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} secondi in media` +
+    (veloci ? `, troppo veloce ${veloci === 1 ? "una volta" : `${veloci} volte`}.` : "."));
 }
 
 /** Video a tutto schermo; intero solo se riempire lo schermo taglierebbe via troppa immagine. */
@@ -353,15 +424,15 @@ const FRASI_PERCORSO = {
   fine: ["Allenamento finito, ottimo lavoro!", "completo"],
 };
 // ---------- Esito della ripetizione ----------
-const SUGGERIMENTI = { profondo: "Scendi di più", talloni: "Talloni a terra", ginocchia: "Ginocchia in fuori", schiena: "Schiena più dritta", testa: "Alza la testa" };
+const SUGGERIMENTI = { profondo: "Scendi di più", talloni: "Talloni a terra", ginocchia: "Ginocchia in fuori", schiena: "Schiena più dritta", testa: "Alza la testa", piano: "Scendi più piano" };
 const DURATA_BENE = 1.1, DURATA_MALE = 1.7; // secondi: l'errore resta di piu' perche' c'e' da leggere
 let esitoFino = 0, esitoTimer = 0;
 
-/** Spunta verde, oppure X rossa con cosa correggere (consiglio). */
-function mostraEsito(consiglio) {
+/** Spunta verde, oppure X rossa con cosa correggere. Un consiglio che non e' un errore va sotto la spunta verde. */
+function mostraEsito(consiglio, errore) {
   const e = $("esito"), dura = consiglio ? DURATA_MALE : DURATA_BENE;
   nascondiEsito();
-  e.dataset.esito = consiglio ? "male" : "bene";
+  e.dataset.esito = errore ? "male" : "bene";
   e.style.setProperty("--dura", `${dura}s`);
   mostraTesto(e.querySelector("p"), consiglio ?? "");
   void e.offsetWidth; // cosi' l'animazione riparte anche se la precedente non era finita
@@ -378,7 +449,7 @@ function nascondiEsito() {
 /** Voce del motore: al conteggio aggiunge a che punto e' la serie. */
 function parlaMotore(testo, clip) {
   if (/^n\d+$/.test(clip[0])) {
-    mostraEsito(SUGGERIMENTI[clip[1]]);
+    mostraEsito(SUGGERIMENTI[clip[1]], motore.feedbackTono === "errore");
     evento = percorso.dopoRep(motore.repCount);
     if (evento) {
       const [frase, nome] = FRASI_PERCORSO[evento];
@@ -403,6 +474,8 @@ function iniziaRecupero(t) {
   stato("", "lavoro");
   mostraAvviso(null);
   $("recSerie").textContent = `Serie ${percorso.serie} di ${percorso.obiettivo.serie} fatta`;
+  const stanco = stanchezza(fatte.filter((r) => r.serie === percorso.serie));
+  mostraTesto($("recRitmo"), stanco ? `${descrivi(stanco)} Recupera bene.` : "");
 }
 function riparti() {
   percorso.riparti();

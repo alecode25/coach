@@ -187,6 +187,25 @@ test("calibrazione al buio, con talloni, gambe o ginocchia letti male: tornata l
   assert.equal(esiti(talloni(() => 0, (q, t) => ({ ...gambe(q, t), ginocchia: buio(t) ? [0.04, -0.04] : [0, 0] }))), "SQUAT PERFETTO");
 });
 
+test("discesa troppo veloce: consiglio alla seconda di fila, non a ogni ripetizione, e non e' un errore", () => {
+  /** Quattro ripetizioni ogni 3 secondi: si scende in giu secondi e si risale in uno. */
+  const conDiscesa = (giu, angolo = 80) => {
+    const detto = [], posa = (_, t) => {
+      const f = t < 3 ? 0 : (t - 3) % 3, q = f < giu ? (1 - Math.cos((Math.PI * f) / giu)) / 2 : f < giu + 1 ? (1 + Math.cos(Math.PI * (f - giu))) / 2 : 0;
+      return squat(angolo)(q);
+    };
+    const righe = allena(posa, { ruota: 0, opzioni: { parla: (testo, clip) => { if (/^n\d/.test(clip[0])) detto.push(clip[1]); } } });
+    return { righe, detto };
+  };
+  const veloce = conDiscesa(0.4), calma = conDiscesa(1.5);
+  assert.deepEqual(veloce.detto.map((c) => c === "piano"), [false, true, false, false]);
+  assert.equal(esiti(veloce.righe), "SQUAT PERFETTO");
+  assert.ok(calma.righe.length === 4 && !calma.detto.includes("piano"));
+  assert.deepEqual([...new Set(conDiscesa(0.4, 125).detto)], ["profondo"], "prima si corregge l'errore");
+  // Tra un decimo e nove decimi di una discesa cosi' passa il 59% del tempo
+  for (const [{ righe }, giu] of [[veloce, 0.4], [calma, 1.5]]) for (const r of righe) assert.ok(Math.abs(r.discesa_s - 0.59 * giu) < 0.1, `${giu} s, misurati ${r.discesa_s}`);
+});
+
 test("girarsi in piedi, da fronte a profilo e ritorno, non conta", () => {
   assert.equal(allena((q) => ({ ruota: 90 * q })).length, 0);
 });

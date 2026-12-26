@@ -2,6 +2,7 @@
 // Nessuna dipendenza dal browser: riceve i landmark e restituisce stato e feedback.
 import { guardaASinistra } from "./sagoma.js";
 import { CONTROLLI, PERFETTO, SENZA_ERRORI, VISIBILI } from "./controlli.js";
+import { tempi, troppoVeloce } from "./ritmo.js";
 
 // ---------- Utilita' vettoriali ----------
 const sub = (a, b) => a.map((v, i) => v - b[i]);
@@ -65,6 +66,7 @@ export const INDICI = [NASO, ORECCHIO, SPALLA, ANCA, GINOCCHIO, CAVIGLIA, TALLON
 // nei video veri, con i talloni a terra, arriva a 0.04 con la luce e a 0.06 con poca luce. Nessun video di talloni alzati davvero: provvisoria
 const SOGLIA_TALLONE_M = 0.06;
 const RIPOSO = 1; // secondi in piedi, prima di ogni ripetizione, da cui si riprende lo zero di talloni e ginocchia
+const OGNI_PIANO = 3; // ripetizioni tra due "scendi piu' piano": non e' un errore, non va ripetuto ogni volta
 // Quanto scendere: gradi al ginocchio, oppure altezza delle anche sopra le ginocchia (metri)
 const PROFONDITA = {
   mezzo: { fronte: [110, 0.07], profilo: [110, 0.07] },
@@ -163,6 +165,7 @@ export class SquatEngine {
     this.verticale = verticale;
     this.profondita = profondita in PROFONDITA ? profondita : "mezzo";
     this.repCount = 0;
+    this._azzeraRitmo();
     this.profilo = false;
     this.rotazione = 0; // gradi: 0 = di fronte, 90 = di profilo
     this.lato = 0; // lato piu visibile, usato di profilo
@@ -193,9 +196,15 @@ export class SquatEngine {
   /** Riparte da zero ripetizioni; si ricalibra perche' nel recupero ci si sposta. */
   nuovaSerie() {
     this.repCount = 0;
+    this._azzeraRitmo();
     this.ultimoT = null;
     this.filtri.clear();
     this.resetCalibration();
+  }
+
+  _azzeraRitmo() {
+    this.veloci = 0; // ripetizioni di fila con la discesa troppo veloce
+    this.dettoPiano = -Infinity; // a quale ripetizione lo si e' detto
   }
 
   _filtra(chiave, t, valore, beta) {
@@ -487,8 +496,10 @@ export class SquatEngine {
       this.riposo.push({ t, ginocchio, valgo, piedi });
       while (t - this.riposo[0].t > RIPOSO) this.riposo.shift();
       if (ginocchio < sogliaInizio && ginocchio < this.piccoRiposo - 10) {
+        const prima = this.riposo.slice(0, -1).map((x) => [x.t, x.ginocchio]);
         this._riprendiZero(sogliaInizio);
         this._iniziaRep(t, ginocchio);
+        this.traccia = prima; // la discesa era gia' cominciata
       } else {
         // Basta un passo per cambiare queste: seguono anche chi non tende del tutto le gambe, ma non chi sta gia' scendendo
         const fermo = ginocchio > sogliaInizio && this._bacinoFermo(t, corpo);
@@ -499,6 +510,7 @@ export class SquatEngine {
       }
     }
 
+    this.traccia.push([t, ginocchio]);
     if (ginocchio < this.minKneeAngle) {
       this.minKneeAngle = ginocchio;
       this.bottomHipKneeDiff = hipKnee;
@@ -572,6 +584,7 @@ export class SquatEngine {
     this.picco = ginocchio;
     this.bottomHipKneeDiff = 1.0;
     this.alzate = [];
+    this.traccia = []; // per i tempi, vedi ritmo.js
     this.minKneeAnkleRatio = 1.0;
     this.maxTorsoLeanExcess = 0;
     this.maxCalo = 0;
@@ -729,6 +742,16 @@ export class SquatEngine {
     return { lato: ["sinistro", "destro"][lato], valore: valori[lato] };
   }
 
+  /** Discesa e risalita di questa ripetizione, come vanno nel CSV; quello che non si e' misurato manca. */
+  _ritmoRep() {
+    // In piedi com'era un attimo prima di scendere; se non si e' visto vale la calibrazione, che puo' leggere le gambe piu' dritte del vero
+    const { discesa, risalita, velocita } = tempi(this.traccia, Math.max(this.baseline.ginocchio - 15, ...this.traccia.map((p) => p[1])));
+    return {
+      ...(discesa === null ? {} : { discesa_s: +discesa.toFixed(2) }),
+      ...(risalita === null ? {} : { risalita_s: +risalita.toFixed(2), risalita_gradi_s: Math.round(velocita) }),
+    };
+  }
+
   _profondo(hipKnee, ginocchio) {
     const [angolo, altezza] = PROFONDITA[this.profondita][this.profilo ? "profilo" : "fronte"];
     return ginocchio <= angolo || hipKnee <= altezza;
@@ -764,10 +787,16 @@ export class SquatEngine {
 
     const esito = errori.length ? errori.join(" + ") : tutto ? PERFETTO : SENZA_ERRORI;
     const principale = PRIORITA.find((e) => errori.includes(e));
-    this.feedbackTono = principale ? TONI.errore : TONI.ok;
-    this.feedbackText = `REP ${this.repCount}: ${principale ?? esito}`;
+    // La discesa veloce e' un consiglio, non un errore: si dice solo se succede due volte di fila e non c'e' altro da correggere
+    const ritmo = this._ritmoRep();
+    this.veloci = troppoVeloce(ritmo) ? this.veloci + 1 : 0;
+    const piano = !principale && this.veloci >= 2 && this.repCount - this.dettoPiano >= OGNI_PIANO;
+    if (piano) this.dettoPiano = this.repCount;
+    this.feedbackTono = principale ? TONI.errore : piano ? TONI.avviso : TONI.ok;
+    this.feedbackText = `REP ${this.repCount}: ${principale ?? (piano ? "SCENDI PIÙ PIANO" : esito)}`;
 
     if (principale) this.parla(`${this.repCount}, ${FRASI_ERRORI[principale]}`, [`n${this.repCount}`, CLIP_ERRORI[principale]]);
+    else if (piano) this.parla(`${this.repCount}, scendi più piano`, [`n${this.repCount}`, "piano"]);
     else if (tutto) this.parla(`${this.repCount}, perfetto`, [`n${this.repCount}`, `perfetto${1 + (this.repCount % 3)}`]);
     else this.parla(`${this.repCount}`, [`n${this.repCount}`]);
 
@@ -782,6 +811,7 @@ export class SquatEngine {
       vista,
       controllati: controllati.join(" + "),
       telefono_storto_deg: +this.pendenza.toFixed(1),
+      ...ritmo,
       ...(talloni === null ? {} : { max_heel_lift_m: +talloni.toFixed(3) }),
       ...(collo === null ? {} : { testa_in_avanti_deg: +collo.toFixed(1) }),
       ...(dorso === null ? {} : { sporgenza_schiena: +dorso.sporge.toFixed(3), spessore_schiena: +dorso.spessore.toFixed(3) }),

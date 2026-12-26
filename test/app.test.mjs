@@ -1,6 +1,7 @@
 // L'app vera in Chrome: parte, conta, salva, e non scrive errori.
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { allenatiDavantiAlMuro, apri } from "./chrome.mjs";
 
 /** Prende il posto di MediaPipe: davanti alla webcam c'e' un corpo finto che fa tre squat e poi si ferma. */
@@ -140,6 +141,42 @@ test("suono di profondita': si sente sopra la voce, che si abbassa ma non si fer
       assert.ok(m.picco < 1, `la somma e' troppo forte e gracchia. ${come}`);
       assert.deepEqual([m.muto, m.spento], [0, 0], come);
     }
+    assert.deepEqual(errori, []);
+  } finally { await chiudi(); }
+});
+
+test("andamento nel riepilogo: toccando una barra il suo valore resta scritto anche alzando il dito", async () => {
+  const { pagina, url, errori, chiudi } = await apri();
+  try {
+    await pagina.setBypassServiceWorker(true);
+    await pagina.setRequestInterception(true);
+    const app = readFileSync(new URL("../web/app.js", import.meta.url), "utf8") + "\nwindow.disegnaAndamento = disegnaAndamento;";
+    pagina.on("request", (r) => (r.url().endsWith("/app.js") ? r.respond({ status: 200, contentType: "text/javascript", body: app }) : r.continue()));
+    await pagina.setViewport({ width: 390, height: 844, hasTouch: true, isMobile: true });
+    await pagina.goto(url);
+    await pagina.waitForFunction(() => window.disegnaAndamento);
+    // Due serie da 8 uguali: si risale sempre piu' piano e si scende sempre meno
+    const apriRiepilogo = (quanti) => pagina.evaluate((quanti) => {
+      window.disegnaAndamento(Array.from({ length: quanti }, (_, i) => ({ serie: i < 8 ? 1 : 2, rep: (i % 8) + 1, vista: "fronte", discesa_s: 0.5, risalita_gradi_s: 200 - 20 * (i % 8), min_knee_angle: 80 + 3 * (i % 8) })));
+      if (!document.querySelector("#riepilogo").open) document.querySelector("#riepilogo").showModal();
+      return document.querySelector("#rAndamento").hidden;
+    }, quanti);
+    assert.equal(await apriRiepilogo(3), true, "tre squat non fanno un andamento");
+    assert.equal(await apriRiepilogo(16), false);
+    await pagina.evaluate(() => Promise.all(document.querySelector("#riepilogo").getAnimations({ subtree: true }).map((a) => a.finished)));
+    const note = () => pagina.$$eval(".grafico small", (e) => e.map((x) => x.textContent));
+    const tocca = async (grafico, barra) => {
+      const [x, y] = await pagina.$$eval(".barre", (e, g, b) => { const r = e[g].querySelectorAll("i")[b].getBoundingClientRect(); return [(r.left + r.right) / 2, e[g].getBoundingClientRect().top + 5]; }, grafico, barra);
+      await pagina.touchscreen.tap(x, y);
+    };
+    const ferme = ["100% = i tuoi primi squat", "Barra più alta = più in basso"];
+    assert.deepEqual(await note(), ferme);
+    await tocca(0, 6);
+    assert.deepEqual(await note(), ["Serie 1, squat 7: 44%", ferme[1]]);
+    await tocca(1, 9);
+    assert.deepEqual(await note(), [ferme[0], "Serie 2, squat 2: ginocchio a 83 gradi"], "una scelta alla volta");
+    await pagina.keyboard.press("ArrowRight");
+    assert.equal((await note())[1], "Serie 2, squat 3: ginocchio a 86 gradi");
     assert.deepEqual(errori, []);
   } finally { await chiudi(); }
 });
