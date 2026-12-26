@@ -67,10 +67,12 @@ export const INDICI = [NASO, ORECCHIO, SPALLA, ANCA, GINOCCHIO, CAVIGLIA, TALLON
 const SOGLIA_TALLONE_M = 0.06;
 const RIPOSO = 1; // secondi in piedi, prima di ogni ripetizione, da cui si riprende lo zero di talloni e ginocchia
 const OGNI_PIANO = 3; // ripetizioni tra due "scendi piu' piano": non e' un errore, non va ripetuto ogni volta
-// Quanto scendere: gradi al ginocchio, oppure altezza delle anche sopra le ginocchia (metri)
+// Quanto scendere: gradi al ginocchio, oppure altezza delle anche sopra le ginocchia (metri).
+// Di profilo MediaPipe legge le gambe piu' dritte del vero, di fronte l'angolo viene dal bacino: con questi gradi si arriva alla stessa altezza.
+// Nei video veri di una persona il bacino e' sceso, dai due lati, del 22% della gamba (mezzo) e del 28% (parallelo). Provvisorie
 const PROFONDITA = {
-  mezzo: { fronte: [110, 0.07], profilo: [110, 0.07] },
-  parallelo: { fronte: [85, 0.04], profilo: [100, 0.07] }, // cosce quasi parallele a terra
+  mezzo: { fronte: [103, 0.07], profilo: [110, 0.07] },
+  parallelo: { fronte: [93, 0.04], profilo: [100, 0.07] }, // cosce quasi parallele a terra
 };
 const MEMORIA_CALIB = 6; // secondi
 // Gradi: oltre si chiede di raddrizzare il telefono. Sotto si corregge sempre, anche di poco: ignorare le pendenze

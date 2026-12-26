@@ -43,6 +43,8 @@ l'esito è "Testa troppo bassa" (`testa_in_avanti_deg` nel CSV, `SOGLIA_COLLO_DE
 Una ripetizione conta solo se scende anche il bacino: alzare un piede o un ginocchio non vale, né di profilo né di fronte.
 
 Di fronte la profondità si legge da quanto scende il bacino, perché MediaPipe da davanti può sbagliare l'angolo del ginocchio di oltre 50 gradi.
+Di profilo invece le legge fino a 10 gradi più dritte del vero. Perciò le soglie di profondità sono diverse, 103 e 93 gradi di fronte, 110 e 100 di profilo
+(`PROFONDITA` in `web/engine.js`): così suono e giudizio arrivano con il bacino alla stessa altezza dai due lati. Vengono dai video di una persona: sono provvisorie.
 Le ginocchia si giudicano una per una rispetto alla punta del piede. La soglia viene da pochi video di due persone: è provvisoria.
 Se il ginocchio cede poco (`ginocchio_punta` nel CSV tra -0,13 e -0,17) non si giudica: lì finisce anche qualche squat giusto.
 I talloni sono "sollevati" se restano su per almeno un terzo del tempo passato in basso (`max_heel_lift_m` nel CSV, `SOGLIA_TALLONE_M` in `web/engine.js`),

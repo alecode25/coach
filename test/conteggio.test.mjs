@@ -107,7 +107,7 @@ function conSegnali(gesto, { opzioni, ...come } = {}) {
 const profonde = (righe) => righe.filter((r) => !r.esito.includes("POCO PROFONDO")).map((r) => r.rep);
 
 test("segnale di profondita': una volta per ripetizione, appena si arriva e prima di risalire", () => {
-  for (const [profondita, ruota, soglia] of [["mezzo", 0, 110], ["mezzo", 90, 110], ["parallelo", 0, 85], ["parallelo", 90, 100]]) {
+  for (const [profondita, ruota, soglia] of [["mezzo", 0, 103], ["mezzo", 90, 110], ["parallelo", 0, 93], ["parallelo", 90, 100]]) {
     for (const letto of ruota ? [undefined] : [undefined, LETTO_MALE]) {
       const { istanti, reps } = conSegnali(squat(70), { ruota, letto, opzioni: { profondita } }), dove = `${profondita}, ruotato ${ruota}, ${letto ? "letto male" : "letto bene"}`;
       assert.deepEqual(reps.slice(0, 4), [1, 2, 3, 4], dove); // la quinta resta a meta'
@@ -116,6 +116,20 @@ test("segnale di profondita': una volta per ripetizione, appena si arriva e prim
         assert.ok(Math.abs(t - arrivo) < 0.2 && t < 4.5 + 3 * i, `${dove}: soglia a ${arrivo.toFixed(2)} s, segnale a ${t.toFixed(2)} s`);
       });
     }
+  }
+});
+
+test("segnale di profondita': alla stessa altezza di fronte e di profilo, con gli angoli letti male come nei video veri", () => {
+  /** Di profilo MediaPipe legge le gambe piu' dritte del vero: circa 110 gradi quando sono a 103. */
+  const DI_PROFILO = (posa) => ({ ...posa, ginocchio: IN_PIEDI - (IN_PIEDI - posa.ginocchio) * 0.9 });
+  const lento = (t, fermo) => squat(70)(discesa(t, fermo, 6)).ginocchio; // si scende piano: tra due fotogrammi passano meno di 2 gradi
+  for (const profondita of ["mezzo", "parallelo"]) {
+    const [fronte, profilo] = [[0, LETTO_MALE], [90, DI_PROFILO]].map(([ruota, letto]) => {
+      const { istanti } = conSegnali((_, t) => ({ ginocchio: lento(t, 3) }), { ruota, letto, opzioni: { profondita } });
+      assert.equal(istanti.length, 2, `${profondita}, ruotato ${ruota}`);
+      return lento(istanti[0], 3);
+    });
+    assert.ok(Math.abs(fronte - profilo) < 3, `${profondita}: ginocchio davvero a ${fronte.toFixed(0)} gradi di fronte, ${profilo.toFixed(0)} di profilo`);
   }
 });
 
