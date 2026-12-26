@@ -12,8 +12,9 @@ const BIANCO = [255, 255, 255, 0.85], ACQUA = [61, 219, 228, 1];
 const GIRATO = 0.25, INCERTO = 1.5;
 const DI_FRONTE = 30, DI_PROFILO = 60; // gradi oltre i quali il giro e' netto
 const PASSAGGIO = 0.8; // secondi per trasformare un disegno nell'altro
-const APPARE = 0.25;   // secondi per far apparire o sparire un punto, o per cambiare gamba
-const RICORDO = 0.5;   // secondi in cui un fotogramma senza posa non fa sparire il disegno
+const APPARE = 0.25;   // secondi per far apparire o sparire un punto o tutto il disegno, o per cambiare gamba
+const RICORDO = 1;     // secondi in cui un fotogramma senza posa non fa sparire il disegno
+const VISTO = 0.5, PERSO = 0.25; // visibilita' per accendere un punto e per spegnerlo: con poca luce balla, e con una soglia sola lampeggia
 
 const verso = (v, meta, passo) => (v < meta ? Math.min(meta, v + passo) : Math.max(meta, v - passo));
 const misto = (a, b, k) => a.map((v, i) => v + k * (b[i] - v));
@@ -33,6 +34,8 @@ export class Scheletro {
     this.lato = 0;       // gamba mostrata di profilo: 0 = sinistra, 1 = destra, in mezzo mentre cambia
     this.diversaDa = null;
     this.visti = null;   // quanto si mostra ogni punto di fronte, da 0 a 1
+    this.accesi = {};    // punti da mostrare
+    this.presenza = 0;   // quanto si mostra tutto il disegno, da 0 a 1
     this.lm = null;
     this.tLm = this.t = -Infinity;
     this.pulisci();
@@ -62,9 +65,11 @@ export class Scheletro {
     this.pulisci();
     const dt = Math.min(0.1, t - this.t);
     this.t = t;
-    if (lm) { this.lm = lm; this.tLm = t; } else if (seguita && t - this.tLm < RICORDO) lm = this.lm;
-    if (!lm || !seguita) return;
-    const ok = (i) => ((lm[i].visibility ?? 0) > 0.5 ? 1 : 0);
+    if (lm) { this.lm = lm; this.tLm = t; }
+    this.presenza = verso(this.presenza, seguita && t - this.tLm < RICORDO ? 1 : 0, dt / APPARE);
+    if (!this.presenza) return;
+    lm = this.lm;
+    const ok = (i) => ((this.accesi[i] = (lm[i].visibility ?? 0) > (this.accesi[i] ? PERSO : VISTO)) ? 1 : 0);
     this.visti ??= Object.fromEntries(PUNTI.map((i) => [i, ok(i)]));
     for (const i of PUNTI) this.visti[i] = verso(this.visti[i], ok(i), dt / APPARE);
     this.quota = verso(this.quota, this.profilo ? 1 : 0, dt / PASSAGGIO);
@@ -75,7 +80,7 @@ export class Scheletro {
 
   /** k: 0 = di fronte, 1 = di profilo. Finche' la curva non e' misurata la schiena e' una linea dritta e bianca. */
   _figura(lm, w, h, k, curva) {
-    const { ctx, visti, lato } = this, s = Math.max(w, h) / 1280, misurata = curva?.alfa ?? 0;
+    const { ctx, visti, lato, presenza } = this, s = Math.max(w, h) / 1280, misurata = curva?.alfa ?? 0;
     const punto = (i) => [lm[i].x * w, lm[i].y * h], medio = ([a, b]) => misto(punto(a), punto(b), 0.5);
     const gambe = GAMBE.map((g) => g.map(punto)), una = gambe[0].map((p, j) => misto(p, gambe[1][j], lato));
     const spalle = medio(SPALLE), anche = misto(gambe[0][0], gambe[1][0], 0.5);
@@ -101,7 +106,7 @@ export class Scheletro {
     ctx.lineCap = ctx.lineJoin = "round";
     const linea = (alfa, ...p) => {
       if (alfa <= 0) return;
-      ctx.globalAlpha = alfa;
+      ctx.globalAlpha = alfa * presenza;
       ctx.beginPath(); ctx.moveTo(...p[0]);
       for (let i = 1; i < p.length - 2; i++) ctx.quadraticCurveTo(...p[i], ...misto(p[i], p[i + 1], 0.5));
       if (p.length > 2) ctx.quadraticCurveTo(...p.at(-2), ...p.at(-1));
@@ -124,7 +129,7 @@ export class Scheletro {
     ctx.fillStyle = colore(ACQUA);
     const pallino = (alfa, p) => {
       if (alfa <= 0) return;
-      ctx.globalAlpha = alfa;
+      ctx.globalAlpha = alfa * presenza;
       ctx.beginPath(); ctx.arc(...p, 6.5 * s, 0, 7); ctx.fill();
     };
     for (const { fianco, gamba, forza, spalla, punti } of lati) {

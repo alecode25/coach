@@ -61,7 +61,10 @@ const NASO = 0, ORECCHIO = [7, 8], SPALLA = [11, 12], ANCA = [23, 24], GINOCCHIO
 const CAVIGLIA = [27, 28], TALLONE = [29, 30], PUNTA = [31, 32];
 export const INDICI = [NASO, ORECCHIO, SPALLA, ANCA, GINOCCHIO, CAVIGLIA, TALLONE, PUNTA].flat();
 
-const SOGLIA_TALLONE_M = 0.045;
+// Tallone su rispetto a quando si sta in piedi, tenuto per almeno un terzo del tempo passato in basso. Di fronte la misura e' grossolana:
+// nei video veri, con i talloni a terra, arriva a 0.04 con la luce e a 0.06 con poca luce. Nessun video di talloni alzati davvero: provvisoria
+const SOGLIA_TALLONE_M = 0.06;
+const RIPOSO = 1; // secondi in piedi, prima di ogni ripetizione, da cui si riprende lo zero di talloni e ginocchia
 // Quanto scendere: gradi al ginocchio, oppure altezza delle anche sopra le ginocchia (metri)
 const PROFONDITA = {
   mezzo: { fronte: [110, 0.07], profilo: [110, 0.07] },
@@ -78,8 +81,9 @@ const PIEGA_MINIMA = 40; // gradi del ginocchio in meno di quando si sta in pied
 const DURATA_MINIMA = 0.4; // secondi: uno squat svelto ne dura circa 0.5 tra discesa e risalita
 const SOGLIA_VALGO = 0.82;
 // Ginocchio rispetto alla punta del piede, di fronte, in lunghezze della gamba: negativo = verso l'interno.
-// Dai video veri: squat giusti tra -0.02 e -0.08, ginocchio che cede tra -0.19 e -0.23
-const SOGLIA_GINOCCHIO = -0.13;
+// Dai video e dagli allenamenti veri: squat giusti fino a -0.126, uno a -0.159 dopo una calibrazione al buio; ginocchio che cede da -0.19 in giu'.
+// In mezzo, e con poca luce ci finisce anche chi cede, non si giudica: ne' errore ne' "perfetto"
+const SOGLIA_GINOCCHIO = -0.17, GINOCCHIO_INCERTO = -0.13;
 const PIEDE = 0.2; // dalla caviglia alla punta, in lunghezze della gamba
 const ROTAZIONE_GINOCCHIO = 35; // gradi: oltre, le ginocchia non si giudicano
 const SCESO = 0.15; // lunghezze della gamba: da qui in giu' si giudicano ginocchia e schiena
@@ -177,6 +181,7 @@ export class SquatEngine {
     this.sospetto = null; // nuova pendenza letta una volta sola, da confermare
     this.fermoDa = null; // in attesa, da quando il bacino non si muove
     this.piccoRiposo = 0; // angolo massimo da quando e' in attesa
+    this.riposo = []; // ultime misure in attesa, vedi _riprendiZero
     this.calo = 0;
     this.scie = []; // [t, altezza del bacino] dell'ultimo mezzo secondo
     this.dirittoDa = null;
@@ -402,6 +407,7 @@ export class SquatEngine {
     this.direzioni = this.direzioni.map((g) => g + cambio);
     this.baseline.anca += anca() - vecchia;
     this.scie = [];
+    this.riposo = [];
     if (this.state === "IDLE") return;
     this.spostato = true; // le inclinazioni misurate fin qui, in questa ripetizione, non valgono
     this.maxTorsoLeanExcess = 0;
@@ -478,15 +484,12 @@ export class SquatEngine {
     if (this.state === "IDLE") {
       // Serve anche una vera discesa: chi sta ancora finendo di risalire non inizia una nuova rep
       this.piccoRiposo = Math.max(this.piccoRiposo, ginocchio);
+      this.riposo.push({ t, ginocchio, valgo, piedi });
+      while (t - this.riposo[0].t > RIPOSO) this.riposo.shift();
       if (ginocchio < sogliaInizio && ginocchio < this.piccoRiposo - 10) {
+        this._riprendiZero(sogliaInizio);
         this._iniziaRep(t, ginocchio);
       } else {
-        if (ginocchio > inPiedi - 8) { // da fermo, segue piccoli riassestamenti
-          for (const i in piedi) {
-            const vecchio = this.baseline.talloni[i] ?? piedi[i];
-            this.baseline.talloni[i] = 0.95 * vecchio + 0.05 * piedi[i];
-          }
-        }
         // Basta un passo per cambiare queste: seguono anche chi non tende del tutto le gambe, ma non chi sta gia' scendendo
         const fermo = ginocchio > sogliaInizio && this._bacinoFermo(t, corpo);
         if (fermo) this._seguiCorpo(corpo, 0.2);
@@ -545,6 +548,19 @@ export class SquatEngine {
     }
   }
 
+  /** Talloni e ginocchia di com'erano in piedi un attimo fa. Quelli della calibrazione possono essere sbagliati, per esempio se c'era poca luce,
+   *  e resterebbero sbagliati per tutta la serie. */
+  _riprendiZero(sogliaInizio) {
+    const alto = Math.max(...this.riposo.map((x) => x.ginocchio)), dritti = this.riposo.filter((x) => x.ginocchio > alto - 8);
+    this.riposo = [];
+    if (alto <= sogliaInizio || dritti.length < 3) return;
+    this.baseline.valgo = median(dritti.map((x) => x.valgo));
+    for (const i of [0, 1]) {
+      const valori = dritti.filter((x) => i in x.piedi).map((x) => x.piedi[i]);
+      if (valori.length >= 3) this.baseline.talloni[i] = median(valori);
+    }
+  }
+
   _iniziaRep(t, ginocchio) {
     this.confermeSu = 0;
     this.fermoDa = null;
@@ -555,7 +571,7 @@ export class SquatEngine {
     this.minKneeAngle = ginocchio;
     this.picco = ginocchio;
     this.bottomHipKneeDiff = 1.0;
-    this.maxHeelLift = 0;
+    this.alzate = [];
     this.minKneeAnkleRatio = 1.0;
     this.maxTorsoLeanExcess = 0;
     this.maxCalo = 0;
@@ -563,7 +579,7 @@ export class SquatEngine {
     this.ginocchia = [[], []];
     this.dorsi = [];
     this.fotogrammi = this.piediVisti = 0;
-    this.ultimi = { tallone: [], valgo: [], schiena: [], calo: [] };
+    this.ultimi = { valgo: [], schiena: [], calo: [] };
     this.feedbackText = "DISCESA...";
     this.feedbackTono = TONI.lavoro;
   }
@@ -628,24 +644,20 @@ export class SquatEngine {
 
   _misura(ginocchio, schiena, valgo, piedi, lati, corpo) {
     this.fotogrammi++;
+    const alzate = lati.filter((i) => i in piedi && i in this.baseline.talloni)
+      .map((i) => (piedi[i] - this.baseline.talloni[i]) / (this.baseline.tibia2d[i] + 1e-6));
+    if (alzate.length) this.piediVisti++;
     const calo = this._stabile("calo", this._calo(corpo));
     // Solo vicino al punto piu' basso: se il ginocchio si piega in un momento e il bacino scende in un altro, non e' uno squat
     if (calo !== null && ginocchio < this.minKneeAngle + 10) this.maxCalo = Math.max(this.maxCalo, calo);
     if (calo > SCESO) {
       if (corpo.dorso) this.dorsi.push(corpo.dorso);
+      if (alzate.length) this.alzate.push(mean(alzate) * this.baseline.tibia);
       // Un ginocchio piegato sporge in avanti: in linea col piede deve andare in fuori quanto la punta, in proporzione
       const avanti = 0.5 * Math.sqrt(1 - (1 - calo) ** 2) / PIEDE;
       for (const [i, fuori, punta] of corpo.ginocchia) this.ginocchia[i].push((fuori - avanti * punta) / this.baseline.gamba);
     }
     if (corpo.collo !== null) this.colli.push(corpo.collo);
-    const alzate = lati.filter((i) => i in piedi && i in this.baseline.talloni)
-      .map((i) => (piedi[i] - this.baseline.talloni[i]) / (this.baseline.tibia2d[i] + 1e-6));
-    if (alzate.length) {
-      this.piediVisti++;
-      // Di profilo mediana su 9 fotogrammi: gli scatti del piede vengono scartati
-      const v = this._stabile("tallone", mean(alzate) * this.baseline.tibia, this.profilo ? 9 : 3);
-      if (v !== null) this.maxHeelLift = Math.max(this.maxHeelLift, v);
-    }
     // Le ginocchia in dentro si vedono solo di fronte
     if (!this.profilo) {
       const v = this._stabile("valgo", valgo / (this.baseline.valgo + 1e-6));
@@ -701,6 +713,12 @@ export class SquatEngine {
     return c[Math.floor((c.length * 2) / 3)] - this.baseline.collo;
   }
 
+  /** Metri di cui i talloni sono rimasti su per almeno un terzo del tempo passato in basso; null se non misurati. */
+  _talloniRep() {
+    if (this.alzate.length < 4) return null;
+    return Math.max(0, [...this.alzate].sort((a, b) => a - b)[Math.floor((this.alzate.length * 2) / 3)]);
+  }
+
   /** Il ginocchio piu' in dentro, per almeno un terzo del tempo passato in basso; null se non misurato. */
   _ginocchioInDentro() {
     if (this.baseline.profilo) return null;
@@ -721,7 +739,8 @@ export class SquatEngine {
     // Dopo il segnale il giudizio non cambia idea
     if (!this.segnalata && !this._profondo(this.bottomHipKneeDiff, this.minKneeAngle)) errori.push("POCO PROFONDO");
     // Di profilo il piede non e' misurabile in modo affidabile: controllo solo di fronte
-    if (!this.profilo && this.maxHeelLift > SOGLIA_TALLONE_M) errori.push("TALLONI SOLLEVATI");
+    const talloni = this._talloniRep();
+    if (!this.profilo && talloni > SOGLIA_TALLONE_M) errori.push("TALLONI SOLLEVATI");
     const dentro = this._ginocchioInDentro();
     if (this.minKneeAnkleRatio < SOGLIA_VALGO || dentro?.valore < SOGLIA_GINOCCHIO) errori.push("GINOCCHIA IN DENTRO");
     if (this.maxTorsoLeanExcess > SOGLIA_SCHIENA_DEG && this.sospetto === null) errori.push("SCHIENA TROPPO INCLINATA");
@@ -734,8 +753,8 @@ export class SquatEngine {
     const misurato = {
       "POCO PROFONDO": true,
       "SCHIENA TROPPO INCLINATA": !this.spostato && this.sospetto === null,
-      "GINOCCHIA IN DENTRO": !this.baseline.profilo && this.ginocchia.every((v) => v.length >= 4), // tutte e due
-      "TALLONI SOLLEVATI": !this.profilo && this.piediVisti >= this.fotogrammi / 2,
+      "GINOCCHIA IN DENTRO": !this.baseline.profilo && this.ginocchia.every((v) => v.length >= 4) && dentro.valore >= GINOCCHIO_INCERTO, // tutte e due
+      "TALLONI SOLLEVATI": !this.profilo && talloni !== null && this.piediVisti >= this.fotogrammi / 2,
       "SCHIENA CURVA": Boolean(dorso?.certa),
       "TESTA TROPPO BASSA": collo !== null,
     };
@@ -757,13 +776,13 @@ export class SquatEngine {
       rep: this.repCount,
       min_knee_angle: +this.minKneeAngle.toFixed(1),
       hip_knee_diff_m: +this.bottomHipKneeDiff.toFixed(3),
-      max_heel_lift_m: +this.maxHeelLift.toFixed(3),
       min_knee_ratio: +this.minKneeAnkleRatio.toFixed(2),
       torso_excess_deg: +this.maxTorsoLeanExcess.toFixed(1),
       esito,
       vista,
       controllati: controllati.join(" + "),
       telefono_storto_deg: +this.pendenza.toFixed(1),
+      ...(talloni === null ? {} : { max_heel_lift_m: +talloni.toFixed(3) }),
       ...(collo === null ? {} : { testa_in_avanti_deg: +collo.toFixed(1) }),
       ...(dorso === null ? {} : { sporgenza_schiena: +dorso.sporge.toFixed(3), spessore_schiena: +dorso.spessore.toFixed(3) }),
       ...(dentro === null ? {} : { ginocchio_punta: +dentro.valore.toFixed(3), ginocchio_lato: dentro.lato }),

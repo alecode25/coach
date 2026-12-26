@@ -44,6 +44,10 @@ Una ripetizione conta solo se scende anche il bacino: alzare un piede o un ginoc
 
 Di fronte la profondità si legge da quanto scende il bacino, perché MediaPipe da davanti può sbagliare l'angolo del ginocchio di oltre 50 gradi.
 Le ginocchia si giudicano una per una rispetto alla punta del piede. La soglia viene da pochi video di due persone: è provvisoria.
+Se il ginocchio cede poco (`ginocchio_punta` nel CSV tra -0,13 e -0,17) non si giudica: lì finisce anche qualche squat giusto.
+I talloni sono "sollevati" se restano su per almeno un terzo del tempo passato in basso (`max_heel_lift_m` nel CSV, `SOGLIA_TALLONE_M` in `web/engine.js`),
+rispetto a com'erano in piedi subito prima di quella ripetizione: così una calibrazione fatta con poca luce non rovina tutta la serie.
+Da davanti è una misura grossolana e il limite è largo: si segnalano solo i talloni alzati molto. Anche questo è provvisorio.
 
 Il telefono può essere un po' storto: tutti i punti vengono raddrizzati prima di misurare schiena e profondità (`telefono_storto_deg` nel CSV).
 La pendenza si legge dalle righe verticali della stanza, come porte, finestre, mobili e rack (`web/verticale.js`), partendo da quella del corpo:
