@@ -160,9 +160,31 @@ test("ginocchia in dentro: segnalate di fronte, tutte e due o una sola", () => {
   const con = (sinistro, destro) => allena((q) => ({ ...squat(80)(q), ginocchia: [sinistro * q, destro * q] }), { ruota: 0 });
   assert.equal(esiti(con(-0.05, 0.05)), "GINOCCHIA IN DENTRO");
   assert.equal(esiti(con(0.1, -0.1)), "SQUAT PERFETTO", "in fuori va bene");
-  const unoSolo = con(0.13, 0.16); // la distanza tra le ginocchia resta quasi uguale: si vede solo guardandole una per una
+  assert.equal(esiti(con(0.13, 0.16)), "NESSUN ERRORE", "cede poco: non si sa, quindi ne' errore ne' perfetto");
+  const unoSolo = con(0.16, 0.19); // la distanza tra le ginocchia resta quasi uguale: si vede solo guardandole una per una
   assert.equal(esiti(unoSolo), "GINOCCHIA IN DENTRO");
   assert.ok(unoSolo.every((r) => r.ginocchio_lato === "destro"));
+});
+
+/** Talloni piu' in alto o piu' in basso del vero nell'immagine: metri(q, t), con q = quanto si e' scesi. */
+function talloni(metri, posa = squat(80)) {
+  let ora = [0, 0];
+  const immagine = (punti, aspect) => piatta(punti, aspect).map((p, i) => (i === 29 || i === 30 ? { ...p, y: p.y - 0.4 * metri(...ora) } : p));
+  return allena((q, t) => { ora = [q, t]; return posa(q, t); }, { ruota: 0, immagine });
+}
+
+test("talloni alzati: segnalati se restano su, non per uno scatto di pochi fotogrammi", () => {
+  assert.equal(esiti(talloni((q) => 0.1 * q)), "TALLONI SOLLEVATI");
+  assert.equal(esiti(talloni((q) => (q > 0.99 ? 0.1 : 0))), "SQUAT PERFETTO");
+});
+
+test("calibrazione al buio, con talloni, gambe o ginocchia letti male: tornata la luce il giudizio e' giusto", () => {
+  // Fino a 2 secondi e' buio; il primo squat comincia a 3
+  const buio = (t) => t < 2, luce = (q) => ({ ginocchio: 160 - 80 * q });
+  const gambe = (q, t) => (buio(t) ? { ginocchio: IN_PIEDI } : luce(q)); // lette piu' dritte del vero
+  assert.equal(esiti(talloni((q, t) => (buio(t) ? -0.1 : 0), gambe)), "SQUAT PERFETTO");
+  assert.equal(esiti(talloni((q, t) => (buio(t) ? -0.1 : 0.1 * q), gambe)), "TALLONI SOLLEVATI"); // chi li alza davvero non e' perdonato
+  assert.equal(esiti(talloni(() => 0, (q, t) => ({ ...gambe(q, t), ginocchia: buio(t) ? [0.04, -0.04] : [0, 0] }))), "SQUAT PERFETTO");
 });
 
 test("girarsi in piedi, da fronte a profilo e ritorno, non conta", () => {
