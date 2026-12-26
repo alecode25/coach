@@ -3,19 +3,23 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { allenatiDavantiAlMuro, apri } from "./chrome.mjs";
+import { rileggi } from "../web/raccolta.js";
 
-/** Prende il posto di MediaPipe: davanti alla webcam c'e' un corpo finto che fa tre squat e poi si ferma. */
-const MEDIAPIPE_FINTO = (url, ruota) => `
+/** Prende il posto di MediaPipe: davanti alla webcam c'e' un corpo finto che fa uno squat per ogni angolo del ginocchio, e poi si ferma.
+ *  Ricomincia quando la pagina azzera window.inizio. */
+const TRE = [80, 80, 80];
+const MEDIAPIPE_FINTO = (url, ruota, angoli) => `
 import { corpo, discesa, piatta, IN_PIEDI } from "${url}corpo.mjs";
-const FERMO = 2, DURATA = 2.5;
-let inizio = null;
+const FERMO = 2, DURATA = 2.5, ANGOLI = ${JSON.stringify(angoli)};
+window.inizio = null;
 export const FilesetResolver = { forVisionTasks: async () => ({}) };
 export const PoseLandmarker = { createFromOptions: async () => ({
   detectForVideo(immagine, t, fatto) {
     if (!(immagine instanceof HTMLVideoElement)) return fatto({ landmarks: [], worldLandmarks: [] });
-    inizio ??= t;
-    const s = (t - inizio) / 1000, giu = s < FERMO + 3 * DURATA ? discesa(s, FERMO, DURATA) : 0;
-    const punti = corpo({ ruota: ${ruota}, ginocchio: IN_PIEDI - 92 * giu });
+    window.inizio ??= t;
+    const s = (t - window.inizio) / 1000, giu = s < FERMO + ANGOLI.length * DURATA ? discesa(s, FERMO, DURATA) : 0;
+    const angolo = ANGOLI[Math.max(0, Math.floor((s - FERMO) / DURATA))] ?? IN_PIEDI;
+    const punti = corpo({ ruota: ${ruota}, ginocchio: IN_PIEDI - (IN_PIEDI - angolo) * giu });
     fatto({ landmarks: [piatta(punti, immagine.videoWidth / immagine.videoHeight)], worldLandmarks: [punti] });
   },
 }) };
@@ -23,12 +27,12 @@ export const ObjectDetector = { createFromOptions: async () => ({ detectForVideo
   { boundingBox: { originX: 0, originY: 0, width: v.videoWidth, height: v.videoHeight }, categories: [{ categoryName: "person", score: 0.9 }] },
 ] }) }) };`;
 
-async function fingiMediaPipe(pagina, url, ruota) {
+async function fingiMediaPipe(pagina, url, ruota, angoli = TRE) {
   await pagina.setBypassServiceWorker(true); // altrimenti le richieste non passano da qui
   await pagina.setRequestInterception(true);
   pagina.on("request", (r) => {
     const risposta = { status: 200, headers: { "access-control-allow-origin": "*" } };
-    if (r.url().endsWith("/vision_bundle.mjs")) r.respond({ ...risposta, contentType: "text/javascript", body: MEDIAPIPE_FINTO(url, ruota) });
+    if (r.url().endsWith("/vision_bundle.mjs")) r.respond({ ...risposta, contentType: "text/javascript", body: MEDIAPIPE_FINTO(url, ruota, angoli) });
     else if (r.url().startsWith("https://storage.googleapis.com/")) r.respond({ ...risposta, body: "modello" });
     else r.continue();
   });
@@ -90,6 +94,14 @@ for (const { vista, ruota, suoni, esito, frase, consiglio, controlli } of LATI) 
     assert.deepEqual(dati, controlli);
     assert.equal(nota, consiglio);
     assert.deepEqual(await pagina.evaluate(() => window.suoni), suoni, "un suono per ripetizione, prima che venga contata");
+    // Quanti erano davvero: quattro. Resta nel CSV anche chiudendo senza toccare "Conferma"
+    const veri = () => pagina.evaluate(() => JSON.parse(localStorage.getItem("squat_log")).map((r) => r.squat_veri));
+    assert.deepEqual([await pagina.$eval("#vVeri", (e) => e.textContent), await veri()], ["3", [null, null, null]], "se non si risponde non si salva niente");
+    await pagina.click("#btnVeriPiu");
+    await pagina.click("#riepilogo form button");
+    await pagina.waitForFunction(() => JSON.parse(localStorage.getItem("squat_log"))[0].squat_veri === 4, { timeout: 5000 }); // si salva un attimo dopo la chiusura
+    assert.deepEqual(await veri(), [4, 4, 4]);
+    assert.equal(new Set(log.map((r) => r.allenamento)).size, 1);
     assert.deepEqual(errori, []);
   } finally { await chiudi(); }
 });
@@ -177,6 +189,79 @@ test("andamento nel riepilogo: toccando una barra il suo valore resta scritto an
     assert.deepEqual(await note(), [ferme[0], "Serie 2, squat 2: ginocchio a 83 gradi"], "una scelta alla volta");
     await pagina.keyboard.press("ArrowRight");
     assert.equal((await note())[1], "Serie 2, squat 3: ginocchio a 86 gradi");
+    assert.deepEqual(errori, []);
+  } finally { await chiudi(); }
+});
+
+test("squat di prova: se sono troppo diversi si rifanno, poi valgono i limiti su misura e non finiscono tra gli allenamenti", async () => {
+  const { pagina, url, errori, chiudi } = await apri();
+  try {
+    // Chi arriva solo a 108 gradi: per tutti e' poco profondo. La prima prova e' tutta diversa
+    await fingiMediaPipe(pagina, url, 0, [70, 108, 72, 109, 90, 108, 108, 108, 108, 108]);
+    await pagina.goto(url);
+    await pagina.click("#suMisura summary");
+    assert.equal(await pagina.$eval("#smDettagli", (e) => e.textContent), "5 squat di prova, se vuoi");
+    await pagina.click('[data-prova="fronte"]');
+    const testo = (cosa) => pagina.$eval(cosa, (e) => e.textContent);
+    await pagina.waitForFunction(() => !document.querySelector("#esito").hidden && document.querySelector("#esito p").textContent.includes("Rifacciamo"), { timeout: 40000, polling: 50 });
+    assert.equal(await testo("#esito p"), "Squat troppo diversi tra loro. Rifacciamo la prova");
+    assert.equal(await pagina.evaluate(() => localStorage.getItem("squat_prova")), null);
+    await pagina.waitForFunction(() => document.querySelector("#provaEsito").open, { timeout: 40000, polling: 100 });
+    assert.equal(await testo("#pTesto"), "Di fronte l'app ti giudica sui tuoi squat.");
+    assert.deepEqual(await pagina.$$eval("#pLimiti div", (d) => d.map((x) => [...x.children].map((y) => y.textContent))), [["Profondità", "limite più largo"],
+      ["Inclinazione della schiena", "limite più severo"], ["Ginocchia", "limite più severo"], ["Talloni", "limite più severo"]]);
+    assert.equal(await testo("#btnProvaAltro"), "Fai anche di lato");
+    await pagina.click("#provaEsito form button");
+    assert.equal(await testo("#smDettagli"), "Attivi di fronte");
+    assert.equal(await pagina.evaluate(() => localStorage.getItem("squat_log")), null, "la prova non e' un allenamento");
+
+    /** Allenamento libero di due squat; restituisce le righe nuove. */
+    const allenati = async () => {
+      const prima = await pagina.evaluate(() => { window.inizio = null; document.querySelector('input[name="modo"][value="libero"]').click(); return (JSON.parse(localStorage.getItem("squat_log")) ?? []).length; });
+      await pagina.click("#btnAvvia");
+      await pagina.waitForFunction(() => !document.querySelector("#allenamento").hidden && document.querySelector("#numero").textContent === "2", { timeout: 40000, polling: 100 });
+      await pagina.click("#btnFine");
+      await pagina.click("#btnVeri");
+      assert.deepEqual(await pagina.$eval("#btnVeri", (b) => [b.textContent, b.disabled]), ["Salvato", true]);
+      await pagina.click("#btnChiudi");
+      return pagina.evaluate((n) => JSON.parse(localStorage.getItem("squat_log")).slice(n).map((r) => [r.esito, r.su_misura, Math.round(r.min_knee_angle), r.squat_veri]), prima);
+    };
+    const conProva = await allenati();
+    assert.deepEqual(conProva.map((r) => r.slice(0, 2)), [["SQUAT PERFETTO", "si"], ["SQUAT PERFETTO", "si"]], JSON.stringify(conProva));
+    assert.ok(conProva[1][2] > 103, "il secondo squat non arriva al limite di tutti: altrimenti questa prova non prova niente");
+    assert.deepEqual(conProva.map((r) => r[3]), [2, 2]);
+    await pagina.click("#btnTogliProve");
+    assert.deepEqual((await allenati()).map((r) => r.slice(0, 2)), [["SQUAT PERFETTO", null], ["POCO PROFONDO", null]]);
+    assert.deepEqual(errori, []);
+  } finally { await chiudi(); }
+});
+
+test("raccolta dati: si apre solo con ?raccolta, scarica i punti del corpo e non tocca gli allenamenti", async () => {
+  const { pagina, url, errori, chiudi } = await apri();
+  try {
+    await fingiMediaPipe(pagina, url, 0);
+    await pagina.goto(url);
+    assert.equal(await pagina.$(".raccolta"), null);
+    await pagina.goto(`${url}?raccolta`);
+    await pagina.waitForSelector(".raccolta");
+    // Il file scaricato si legge qui invece che dal disco
+    await pagina.evaluate(() => { const crea = URL.createObjectURL; URL.createObjectURL = (b) => { window.scaricato = b.text(); return crea.call(URL, b); }; HTMLAnchorElement.prototype.click = function () { window.nome = this.download; }; });
+    await pagina.select('.raccolta [name="persona"]', "C");
+    await pagina.type('.raccolta [name="altezza"]', "168");
+    await pagina.click(".raccolta button");
+    await pagina.waitForFunction(() => document.querySelector("#numero").textContent === "3", { timeout: 40000, polling: 100 });
+    await pagina.click("#btnFine");
+    assert.equal(await pagina.$eval("#rTitolo", (e) => e.textContent), "3 contati");
+    await pagina.keyboard.press("Escape");
+    assert.equal(await pagina.$eval("#riepilogo", (d) => d.open), true, "una serie non scaricata non si perde per sbaglio");
+    await pagina.click("#btnVeriPiu");
+    await pagina.click("#btnChiudi");
+    assert.deepEqual(await pagina.$$eval("#btnVeri, #btnChiudi", (b) => b.map((x) => x.textContent)), ["Riscarica", "Chiudi"]);
+    const [nome, file] = await pagina.evaluate(async () => [window.nome, JSON.parse(await window.scaricato)]);
+    assert.match(nome, /^raccolta-C-buoni-fronte-\d+\.json$/);
+    assert.deepEqual([file.persona, file.altezza_cm, file.tipo, file.contati, file.fatti], ["C", 168, "buoni-fronte", 3, 4]);
+    assert.deepEqual(rileggi(file).righe.map((r) => r.esito), Array(3).fill("SQUAT PERFETTO"), "dal file si rifa' la serie");
+    assert.equal(await pagina.evaluate(() => localStorage.getItem("squat_log")), null);
     assert.deepEqual(errori, []);
   } finally { await chiudi(); }
 });

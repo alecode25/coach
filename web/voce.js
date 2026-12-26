@@ -44,8 +44,8 @@ function carica(nome) {
       if (!r.ok) throw new Error(`voci/${nomeFile}: ${r.status}`);
       return r;
     };
-    // Quattro raccolte per voce: ripetizioni e correzioni, frasi che guidano serie e inquadratura, correzioni aggiunte dopo, ritmo
-    const p = Promise.all([nome, `${nome}-guida`, `${nome}-correzioni`, `${nome}-ritmo`].map(async (base) => {
+    // Cinque raccolte per voce: ripetizioni e correzioni, frasi che guidano serie e inquadratura, correzioni aggiunte dopo, ritmo, squat di prova
+    const p = Promise.all([nome, `${nome}-guida`, `${nome}-correzioni`, `${nome}-ritmo`, `${nome}-prova`].map(async (base) => {
       const [buffer, indice] = await Promise.all([
         file(`${base}.mp3`).then((r) => r.arrayBuffer()).then((b) => new Promise((ok, no) => audio.decodeAudioData(b, ok, no))),
         file(`${base}.json`).then((r) => r.json()),

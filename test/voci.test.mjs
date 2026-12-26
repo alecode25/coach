@@ -17,13 +17,14 @@ const usate = new Set([
   ...nomi(blocco(app, "FRASI_PERCORSO"), /,\s*"(\w+)"\]/g), // ["Frase", "clip"]
   ...nomi(blocco(motore, "CLIP_ERRORI"), /:\s*"(\w+)"/g),
   ...Array.from({ length: 50 }, (_, i) => `n${i + 1}`),
-  "perfetto1", "perfetto2", "perfetto3", "piano",
+  ...nomi(blocco(app, "MOTIVI"), /,\s*"(\w+)"\]/g),
+  "perfetto1", "perfetto2", "perfetto3", "piano", "cinque", "rifai",
 ]);
 const VOCI = JSON.parse(voce.match(/VOCI = (\[.*?\])/)[1]).filter((v) => v !== "dispositivo");
-const RACCOLTE = ["", "-guida", "-correzioni", "-ritmo"];
+const RACCOLTE = ["", "-guida", "-correzioni", "-ritmo", "-prova"];
 
 test("il controllo trova le clip nel codice", () => {
-  for (const c of ["posizione", "via", "storto", "recupera", "schiena", "riparti", "piccolo"]) assert.ok(usate.has(c), c);
+  for (const c of ["posizione", "via", "storto", "recupera", "schiena", "riparti", "piccolo", "difronte", "dilato", "diversi", "provafatta"]) assert.ok(usate.has(c), c);
   for (const r of RACCOLTE.slice(1)) assert.ok(voce.includes(`\${nome}${r}\``), `${r} non e' piu' tra le raccolte`);
 });
 

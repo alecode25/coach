@@ -3,6 +3,7 @@
 import { guardaASinistra } from "./sagoma.js";
 import { CONTROLLI, PERFETTO, SENZA_ERRORI, VISIBILI } from "./controlli.js";
 import { tempi, troppoVeloce } from "./ritmo.js";
+import { PROFONDITA, giudica, limitiPer } from "./limiti.js";
 
 // ---------- Utilita' vettoriali ----------
 const sub = (a, b) => a.map((v, i) => v - b[i]);
@@ -62,18 +63,8 @@ const NASO = 0, ORECCHIO = [7, 8], SPALLA = [11, 12], ANCA = [23, 24], GINOCCHIO
 const CAVIGLIA = [27, 28], TALLONE = [29, 30], PUNTA = [31, 32];
 export const INDICI = [NASO, ORECCHIO, SPALLA, ANCA, GINOCCHIO, CAVIGLIA, TALLONE, PUNTA].flat();
 
-// Tallone su rispetto a quando si sta in piedi, tenuto per almeno un terzo del tempo passato in basso. Di fronte la misura e' grossolana:
-// nei video veri, con i talloni a terra, arriva a 0.04 con la luce e a 0.06 con poca luce. Nessun video di talloni alzati davvero: provvisoria
-const SOGLIA_TALLONE_M = 0.06;
 const RIPOSO = 1; // secondi in piedi, prima di ogni ripetizione, da cui si riprende lo zero di talloni e ginocchia
 const OGNI_PIANO = 3; // ripetizioni tra due "scendi piu' piano": non e' un errore, non va ripetuto ogni volta
-// Quanto scendere: gradi al ginocchio, oppure altezza delle anche sopra le ginocchia (metri).
-// Di profilo MediaPipe legge le gambe piu' dritte del vero, di fronte l'angolo viene dal bacino: con questi gradi si arriva alla stessa altezza.
-// Nei video veri di una persona il bacino e' sceso, dai due lati, del 22% della gamba (mezzo) e del 28% (parallelo). Provvisorie
-const PROFONDITA = {
-  mezzo: { fronte: [103, 0.07], profilo: [110, 0.07] },
-  parallelo: { fronte: [93, 0.04], profilo: [100, 0.07] }, // cosce quasi parallele a terra
-};
 const MEMORIA_CALIB = 6; // secondi
 // Gradi: oltre si chiede di raddrizzare il telefono. Sotto si corregge sempre, anche di poco: ignorare le pendenze
 // piccole somma il loro errore a quello della lettura, circa 3 gradi, e uno squat giusto puo' risultare sbagliato
@@ -83,19 +74,9 @@ const CONTROLLO = 0.5; // secondi tra due letture della pendenza
 const GIRATO = [5, 3]; // letto dal corpo: gradi minimi, e quanto possono differire tibie, cosce e busto
 const PIEGA_MINIMA = 40; // gradi del ginocchio in meno di quando si sta in piedi: sotto non e' una ripetizione
 const DURATA_MINIMA = 0.4; // secondi: uno squat svelto ne dura circa 0.5 tra discesa e risalita
-const SOGLIA_VALGO = 0.82;
-// Ginocchio rispetto alla punta del piede, di fronte, in lunghezze della gamba: negativo = verso l'interno.
-// Dai video e dagli allenamenti veri: squat giusti fino a -0.126, uno a -0.159 dopo una calibrazione al buio; ginocchio che cede da -0.19 in giu'.
-// In mezzo, e con poca luce ci finisce anche chi cede, non si giudica: ne' errore ne' "perfetto"
-const SOGLIA_GINOCCHIO = -0.17, GINOCCHIO_INCERTO = -0.13;
 const PIEDE = 0.2; // dalla caviglia alla punta, in lunghezze della gamba
 const ROTAZIONE_GINOCCHIO = 35; // gradi: oltre, le ginocchia non si giudicano
 const SCESO = 0.15; // lunghezze della gamba: da qui in giu' si giudicano ginocchia e schiena
-const SOGLIA_SCHIENA_DEG = 8.0;
-// Testa e collo piegati in avanti rispetto al busto, in piu' di quando si sta in piedi. Chi guarda avanti scende sotto zero
-const SOGLIA_COLLO_DEG = 15;
-// Schiena curva: sporgenza media del contorno (sagoma.js), in lunghezze del busto. Dai video veri: dritta fino a 0.006, curva da 0.019
-const SOGLIA_SPORGENZA = 0.013;
 // Una maglia larga sporge come una schiena curva, ma e' lontana dal busto gia' da fermi. Chi si curva invece si allontana dal busto scendendo,
 // tra 0.040 e 0.155 nei video veri. La stoffa che si gonfia scendendo si allontana di piu', o arriva quasi sempre oltre 0.41. Una sola persona
 // curva e personaggi 3D: soglie provvisorie. Una maglia appena larga puo' ancora ingannare
@@ -157,15 +138,16 @@ function direzioni(p2) {
 export const troppoStorto = (lm, aspect) => Math.abs(filoAPiombo(lm.map(({ x, y }) => [x * aspect, y]))) > PENDENZA_MASSIMA;
 
 export class SquatEngine {
-  /** Callback opzionali fornite dall'app: parla(testo, clip), salva(riga) e arrivato(t), chiamata mentre si scende, appena si e'
+  /** Callback opzionali fornite dall'app: parla(testo, clip), salva(riga, misure) e arrivato(t), chiamata mentre si scende, appena si e'
    *  alla profondita' scelta; t e' l'istante del fotogramma. verticale(lm, atteso) legge dalla stanza di quanti gradi e' storto
-   *  il telefono, vicino a quelli attesi, o null se non si capisce (verticale.js). profondita: "mezzo" o "parallelo". */
-  constructor({ parla = () => {}, salva = () => {}, arrivato = () => {}, verticale = () => null, profondita = "mezzo" } = {}) {
+   *  il telefono, vicino a quelli attesi, o null se non si capisce (verticale.js). profondita: "mezzo" o "parallelo".
+   *  limiti: quelli di chi si allena (limiti.js); se mancano, uguali per tutti. Si possono cambiare anche dopo. */
+  constructor({ parla = () => {}, salva = () => {}, arrivato = () => {}, verticale = () => null, profondita = "mezzo", limiti } = {}) {
     this.parla = parla;
     this.salva = salva;
     this.arrivato = arrivato;
     this.verticale = verticale;
-    this.profondita = profondita in PROFONDITA ? profondita : "mezzo";
+    this.limiti = limiti ?? limitiPer(profondita in PROFONDITA ? profondita : "mezzo");
     this.repCount = 0;
     this._azzeraRitmo();
     this.profilo = false;
@@ -421,7 +403,7 @@ export class SquatEngine {
     this.riposo = [];
     if (this.state === "IDLE") return;
     this.spostato = true; // le inclinazioni misurate fin qui, in questa ripetizione, non valgono
-    this.maxTorsoLeanExcess = 0;
+    this.maxTorsoLeanExcess = -Infinity;
     this.ultimi.schiena = [];
   }
 
@@ -588,7 +570,7 @@ export class SquatEngine {
     this.alzate = [];
     this.traccia = []; // per i tempi, vedi ritmo.js
     this.minKneeAnkleRatio = 1.0;
-    this.maxTorsoLeanExcess = 0;
+    this.maxTorsoLeanExcess = -Infinity;
     this.maxCalo = 0;
     this.colli = [];
     this.ginocchia = [[], []];
@@ -713,12 +695,13 @@ export class SquatEngine {
     return this.maxCalo >= CALO_MINIMO * (1 - distanza(this.minKneeAngle) / distanza(this.baseline.ginocchio));
   }
 
-  /** { sporge, spessore, certa } della schiena in basso; null se non misurata. certa: dritta, o curva per la schiena e non per i vestiti. */
+  /** { sporge, spessore, giudizio } della schiena in basso; null se non misurata. giudizio: null se sporge, ma puo' essere per i vestiti. */
   _dorsoRep() {
     if (this.dorsi.length < 3) return null;
     const [sporge, spessore] = ["sporge", "spessore"].map((k) => median(this.dorsi.map((d) => d[k])));
     const di = spessore - (this.baseline.spessore ?? NaN), cresce = di > SPESSORE_CRESCE[0] && di < SPESSORE_CRESCE[1];
-    return { sporge, spessore, certa: sporge <= SOGLIA_SPORGENZA || (cresce && spessore < SPESSORE_MASSIMO) };
+    const giudizio = giudica("sporgenza", sporge, this.limiti.profilo);
+    return { sporge, spessore, giudizio: giudizio === "bene" || (cresce && spessore < SPESSORE_MASSIMO) ? giudizio : null };
   }
 
   /** Gradi in piu' rispetto allo stare in piedi, tenuti per almeno un terzo della ripetizione; null se non misurati. */
@@ -755,36 +738,43 @@ export class SquatEngine {
   }
 
   _profondo(hipKnee, ginocchio) {
-    const [angolo, altezza] = PROFONDITA[this.profondita][this.profilo ? "profilo" : "fronte"];
+    const { angolo, altezza } = this.limiti[this.profilo ? "profilo" : "fronte"];
     return ginocchio <= angolo || hipKnee <= altezza;
   }
 
   _valutaRep() {
-    const errori = [];
-    // Dopo il segnale il giudizio non cambia idea
-    if (!this.segnalata && !this._profondo(this.bottomHipKneeDiff, this.minKneeAngle)) errori.push("POCO PROFONDO");
-    // Di profilo il piede non e' misurabile in modo affidabile: controllo solo di fronte
-    const talloni = this._talloniRep();
-    if (!this.profilo && talloni > SOGLIA_TALLONE_M) errori.push("TALLONI SOLLEVATI");
-    const dentro = this._ginocchioInDentro();
-    if (this.minKneeAnkleRatio < SOGLIA_VALGO || dentro?.valore < SOGLIA_GINOCCHIO) errori.push("GINOCCHIA IN DENTRO");
-    if (this.maxTorsoLeanExcess > SOGLIA_SCHIENA_DEG && this.sospetto === null) errori.push("SCHIENA TROPPO INCLINATA");
-    const dorso = this._dorsoRep();
-    if (dorso?.certa && dorso.sporge > SOGLIA_SPORGENZA) errori.push("SCHIENA CURVA");
-    const collo = this._colloRep();
-    if (collo > SOGLIA_COLLO_DEG) errori.push("TESTA TROPPO BASSA");
+    const vista = this.baseline.profilo ? "profilo" : "fronte", limiti = this.limiti[vista];
+    const talloni = this._talloniRep(), dentro = this._ginocchioInDentro(), dorso = this._dorsoRep(), collo = this._colloRep();
+    const misure = { // quelle affidabili: le altre sono null
+      angolo: this.minKneeAngle,
+      schiena: this.spostato || this.sospetto !== null || !Number.isFinite(this.maxTorsoLeanExcess) ? null : this.maxTorsoLeanExcess,
+      valgo: this.baseline.profilo ? null : this.minKneeAnkleRatio,
+      ginocchio: dentro?.valore ?? null,
+      tallone: this.profilo ? null : talloni, // di profilo il piede non e' misurabile in modo affidabile
+      sporgenza: dorso?.giudizio ? dorso.sporge : null,
+      collo,
+    };
+    const g = Object.fromEntries(Object.entries(misure).filter(([nome]) => nome !== "angolo").map(([nome, v]) => [nome, giudica(nome, v, limiti)]));
+    const errori = Object.entries({
+      // Dopo il segnale il giudizio non cambia idea
+      "POCO PROFONDO": !this.segnalata && !this._profondo(this.bottomHipKneeDiff, this.minKneeAngle),
+      "TALLONI SOLLEVATI": g.tallone === "errore",
+      "GINOCCHIA IN DENTRO": g.valgo === "errore" || g.ginocchio === "errore",
+      "SCHIENA TROPPO INCLINATA": giudica("schiena", this.maxTorsoLeanExcess, limiti) === "errore" && this.sospetto === null,
+      "SCHIENA CURVA": g.sporgenza === "errore",
+      "TESTA TROPPO BASSA": g.collo === "errore",
+    }).filter(([, si]) => si).map(([nome]) => nome);
 
-    // "Perfetto" solo se si e' misurato tutto quello che da questo lato si puo' vedere
+    // "Perfetto" solo se si e' misurato tutto quello che da questo lato si puo' vedere, e nessuna misura e' troppo vicina al limite per giudicare
     const misurato = {
       "POCO PROFONDO": true,
-      "SCHIENA TROPPO INCLINATA": !this.spostato && this.sospetto === null,
-      "GINOCCHIA IN DENTRO": !this.baseline.profilo && this.ginocchia.every((v) => v.length >= 4) && dentro.valore >= GINOCCHIO_INCERTO, // tutte e due
-      "TALLONI SOLLEVATI": !this.profilo && talloni !== null && this.piediVisti >= this.fotogrammi / 2,
-      "SCHIENA CURVA": Boolean(dorso?.certa),
-      "TESTA TROPPO BASSA": collo !== null,
+      "SCHIENA TROPPO INCLINATA": g.schiena === "bene",
+      "GINOCCHIA IN DENTRO": g.valgo === "bene" && g.ginocchio === "bene" && this.ginocchia.every((v) => v.length >= 4), // tutte e due
+      "TALLONI SOLLEVATI": g.tallone === "bene" && this.piediVisti >= this.fotogrammi / 2,
+      "SCHIENA CURVA": g.sporgenza === "bene",
+      "TESTA TROPPO BASSA": g.collo === "bene",
     };
     const controllati = Object.keys(CONTROLLI).filter((e) => misurato[e] || errori.includes(e)).map((e) => CONTROLLI[e]);
-    const vista = this.baseline.profilo ? "profilo" : "fronte";
     const tutto = VISIBILI[vista].every((nome) => controllati.includes(nome));
 
     const esito = errori.length ? errori.join(" + ") : tutto ? PERFETTO : SENZA_ERRORI;
@@ -808,7 +798,7 @@ export class SquatEngine {
       min_knee_angle: +this.minKneeAngle.toFixed(1),
       hip_knee_diff_m: +this.bottomHipKneeDiff.toFixed(3),
       min_knee_ratio: +this.minKneeAnkleRatio.toFixed(2),
-      torso_excess_deg: +this.maxTorsoLeanExcess.toFixed(1),
+      torso_excess_deg: +Math.max(0, this.maxTorsoLeanExcess).toFixed(1),
       esito,
       vista,
       controllati: controllati.join(" + "),
@@ -818,6 +808,6 @@ export class SquatEngine {
       ...(collo === null ? {} : { testa_in_avanti_deg: +collo.toFixed(1) }),
       ...(dorso === null ? {} : { sporgenza_schiena: +dorso.sporge.toFixed(3), spessore_schiena: +dorso.spessore.toFixed(3) }),
       ...(dentro === null ? {} : { ginocchio_punta: +dentro.valore.toFixed(3), ginocchio_lato: dentro.lato }),
-    });
+    }, misure);
   }
 }

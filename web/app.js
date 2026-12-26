@@ -9,6 +9,8 @@ import { leggiVerticale } from "./verticale.js";
 import { PERFETTO, pulita, riassumi } from "./controlli.js";
 import { descrivi, mediana, stanchezza, troppoVeloce, velocitaRelativa } from "./ritmo.js";
 import { Scheletro } from "./scheletro.js";
+import { limitiPer } from "./limiti.js";
+import { QUANTI, cambi, leggiProva, salvaProva, valuta } from "./prova.js";
 import { caricaPosa, caricaOggetti, anticipa, suProgresso, guardaPosa, istante, nero } from "./modelli.js";
 
 const $ = (id) => document.getElementById(id);
@@ -26,13 +28,26 @@ let log = [];
 try { log = JSON.parse(localStorage.getItem(CHIAVE)) || []; } catch { /* dati illeggibili: si riparte */ }
 let fatte = []; // ripetizioni dell'allenamento in corso, solo di chi si sta allenando
 let persona = 1, persone = 1; // chi si sta allenando, e quanti finora
+let allenamento = 0; // quando e' cominciato, in secondi: nel CSV tiene insieme le sue righe
+const scriviLog = () => { try { localStorage.setItem(CHIAVE, JSON.stringify(log)); } catch { /* memoria piena */ } };
 
-function salva(rep) {
-  const riga = { ...rep, serie: percorso.serie, persona };
+const prove = leggiProva(); // squat di prova gia' fatti, da cui i limiti su misura
+let prova = null;    // squat di prova in corso: { lato, squat, zittoFino, riuscita }
+let registro = null; // raccolta dati in corso (raccolta.js)
+
+function salva(rep, misure) {
+  if (registro) return; // serie fatte apposta, anche sbagliate: non sono allenamenti
+  if (prova) {
+    prova.squat.push(misure);
+    prova.girato = rep.vista !== prova.lato;
+    if (prova.girato || prova.squat.length === QUANTI) evento = "prova";
+    return;
+  }
+  const riga = { ...rep, allenamento, serie: percorso.serie, persona, ...(suMisura() && prove[rep.vista] && { su_misura: "si" }) };
   chi.prima = null; // il nuovo ha cominciato: chi c'era prima ripartira' da zero
   log.push(riga);
   fatte.push(riga);
-  try { localStorage.setItem(CHIAVE, JSON.stringify(log)); } catch { /* memoria piena */ }
+  scriviLog();
 }
 
 const el = (nome, testo = "", classe = "") => {
@@ -61,6 +76,8 @@ function disegnaCasa() {
     if (!giorni.has(g)) giorni.set(g, []);
     giorni.get(g).push(r);
   }
+
+  mostraProve();
 
   // Oggi e ultimi 7 giorni
   const oggi = giorni.get(giornoDi(new Date())) ?? [];
@@ -108,11 +125,14 @@ function disegnaCasa() {
 function scaricaCsv() {
   const colonne = ["timestamp", "rep", "min_knee_angle", "hip_knee_diff_m", "max_heel_lift_m",
     "min_knee_ratio", "torso_excess_deg", "esito", "serie", "persona", "telefono_storto_deg", "testa_in_avanti_deg", "sporgenza_schiena", "spessore_schiena", "ginocchio_punta", "ginocchio_lato", "vista", "controllati",
-    "discesa_s", "risalita_s", "risalita_gradi_s"];
+    "discesa_s", "risalita_s", "risalita_gradi_s", "allenamento", "squat_veri", "su_misura"];
   const righe = [colonne.join(","), ...log.map((r) => colonne.map((c) => JSON.stringify(r[c] ?? "")).join(","))];
+  scarica("log_allenamento.csv", righe.join("\n"), "text/csv");
+}
+function scarica(nome, testo, tipo) {
   const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([righe.join("\n")], { type: "text/csv" }));
-  a.download = "log_allenamento.csv";
+  a.href = URL.createObjectURL(new Blob([testo], { type: tipo }));
+  a.download = nome;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
@@ -140,14 +160,19 @@ function spegniCamera() {
   video.srcObject = null;
 }
 
-async function avvia() {
+/** I limiti su misura sono di chi ha fatto la prova, cioe' del primo che si allena: per chi gli da' il cambio valgono quelli di tutti. */
+const suMisura = () => !prova && !registro && persona === 1;
+const limiti = () => limitiPer(obiettivo.profondita, suMisura() ? prove : {});
+
+/** Allenamento; oppure lato: "fronte" o "profilo", per gli squat di prova; oppure serie: il Registro di una raccolta dati. */
+async function avvia({ lato = null, serie = null } = {}) {
   const btn = $("btnAvvia");
   btn.disabled = true;
   btn.textContent = "Un attimo…";
   $("errore").hidden = true;
   // Prima di ogni attesa: su iPhone la voce si sblocca solo dentro il tocco
   sblocca();
-  parla("Mettiti in posizione", ["posizione"]);
+  parla(...(lato ? METTITI[lato] : ["Mettiti in posizione", ["posizione"]]));
   preparaVoce();
   const modello = caricaPosa(); // insieme alla fotocamera, non dopo
   modello.catch(() => {}); // gestito piu' sotto
@@ -167,13 +192,17 @@ async function avvia() {
   }
   fatte = [];
   persona = persone = 1;
+  allenamento = Math.round(Date.now() / 1000);
+  prova = lato && { lato, squat: [], zittoFino: 0, riuscita: false };
+  registro = serie;
   chi.azzera();
   nota = null;
-  percorso = new Percorso({ ...obiettivo });
+  percorso = new Percorso({ ...obiettivo, libero: obiettivo.libero || Boolean(prova ?? registro) });
   evento = null;
   completo = false;
   nascondiEsito();
-  motore = new SquatEngine({ parla: parlaMotore, salva, arrivato, verticale: (lm, atteso) => leggiVerticale(video, lm, atteso), profondita: obiettivo.profondita });
+  motore = new SquatEngine({ parla: parlaMotore, salva, arrivato, limiti: limiti(),
+    verticale: (lm, atteso) => { const gradi = leggiVerticale(video, lm, atteso); return registro ? registro.pendenza(gradi) : gradi; } });
   annunci.azzera(performance.now() / 1000);
   $("recupero").hidden = true;
   guardiano.azzera();
@@ -222,6 +251,11 @@ function termina(completato = false) {
   $("allenamento").hidden = true;
   $("casa").hidden = false;
   disegnaCasa();
+  if (prova) {
+    if (prova.riuscita) mostraProva(prova.lato);
+    return;
+  }
+  if (registro) { chiediVeri(registro); return; }
   if (!fatte.length && chi.prima) { // un altro si e' messo davanti senza fare squat: conta chi c'era prima
     ({ fatte } = chi.prima);
     percorso.serie = chi.prima.serie;
@@ -246,7 +280,41 @@ function termina(completato = false) {
     return riga;
   }));
   mostraTesto($("rConsiglio"), consigli.join(" "));
+  chiediVeri();
+}
+
+// ---------- Quanti squat erano davvero ----------
+let veri = null; // { n, cambiato, salvato, salva }
+/** Apre il riepilogo con la domanda. La risposta va nel CSV, o nel file della raccolta: solo cosi' si sa se il conto e' giusto. */
+function chiediVeri(raccolta = null) {
+  const contati = raccolta ? motore.repCount : fatte.length, righe = fatte;
+  $("riepilogo").classList.toggle("soloVeri", Boolean(raccolta));
+  if (raccolta) $("rTitolo").textContent = `${contati} ${contati === 1 ? "contato" : "contati"}`;
+  veri = { n: contati, cambiato: false, salvato: false, salva: () => {
+    if (raccolta) { scarica(`raccolta-${raccolta.persona}-${raccolta.tipo}-${Date.now()}.json`, JSON.stringify(raccolta.file(contati, veri.n)), "application/json"); return; }
+    for (const r of righe) r.squat_veri = veri.n;
+    scriviLog();
+  } };
+  mostraVeri();
   $("riepilogo").showModal();
+}
+function mostraVeri() {
+  const { n, salvato } = veri;
+  $("vVeri").textContent = n;
+  $("btnVeriMeno").disabled = n === 0;
+  $("btnVeri").disabled = salvato && !registro;
+  // Nella raccolta la serie esiste solo qui: il pulsante grande la scarica, per perderla bisogna volerlo
+  $("btnVeri").textContent = registro ? (salvato ? "Riscarica" : "Butta via") : salvato ? "Salvato" : "Conferma";
+  $("btnChiudi").textContent = registro && !salvato ? "Scarica" : "Chiudi";
+}
+function cambiaVeri(verso) {
+  Object.assign(veri, { n: veri.n + verso, cambiato: true, salvato: false });
+  mostraVeri();
+}
+function confermaVeri() {
+  veri.salva();
+  Object.assign(veri, { cambiato: false, salvato: true });
+  mostraVeri();
 }
 
 // ---------- Andamento ----------
@@ -325,6 +393,66 @@ function adatta() {
 }
 addEventListener("resize", adatta);
 
+// ---------- Squat di prova ----------
+const METTITI = { fronte: ["Mettiti di fronte al telefono", ["difronte"]], profilo: ["Mettiti di lato", ["dilato"]] };
+const MOTIVI = {
+  diversi: ["Squat troppo diversi tra loro", "diversi"],
+  angolo: ["Devi scendere di più", "profondo"],
+  schiena: ["Tieni la schiena più dritta", "schiena"], sporgenza: ["Tieni la schiena più dritta", "schiena"],
+  valgo: ["Porta le ginocchia in fuori", "ginocchia"], ginocchio: ["Porta le ginocchia in fuori", "ginocchia"],
+  tallone: ["Tieni i talloni a terra", "talloni"],
+  collo: ["Tieni la testa in linea con la schiena", "testa"],
+};
+const SPIEGA = 4.5; // secondi per leggere e sentire perche' la prova si rifa'
+
+/** Dopo il quinto squat, o se ci si e' messi dal lato sbagliato. */
+function chiudiProva(t) {
+  const { lato, squat, girato } = prova;
+  prova.squat = [];
+  const esito = girato ? null : valuta(squat, lato, obiettivo.profondita);
+  if (esito?.misure) {
+    prove[lato] = { quando: Date.now(), profondita: obiettivo.profondita, misure: esito.misure };
+    salvaProva(prove);
+    prova.riuscita = completo = true;
+    parla("Prova riuscita, da adesso ti giudico sui tuoi squat", ["provafatta"]);
+    return;
+  }
+  const [testo, clip] = girato ? [METTITI[lato][0], METTITI[lato][1][0]] : MOTIVI[esito.motivo];
+  ricalibra(0);
+  sagoma.azzera();
+  mostraEsito(`${testo}. Rifacciamo la prova`, true, SPIEGA);
+  prova.zittoFino = t + SPIEGA;
+  parla(`${testo}. Rifacciamo la prova`, [clip, "rifai"]);
+}
+
+const NOMI_LATO = { fronte: "Di fronte", profilo: "Di lato" };
+function mostraProva(lato) {
+  const altro = lato === "fronte" ? "profilo" : "fronte";
+  $("pTesto").textContent = `${NOMI_LATO[lato]} l'app ti giudica sui tuoi squat.`;
+  $("pLimiti").replaceChildren(...cambi(prove, lato, obiettivo.profondita).map(([nome, come]) => {
+    const riga = el("div");
+    riga.append(el("dt", maiuscola(nome)), el("dd", come));
+    return riga;
+  }));
+  $("btnProvaAltro").hidden = Boolean(prove[altro]);
+  $("btnProvaAltro").textContent = `Fai anche ${NOMI_LATO[altro].toLowerCase()}`;
+  $("btnProvaAltro").onclick = () => { $("provaEsito").close(); avvia({ lato: altro }); };
+  $("provaEsito").showModal();
+}
+
+/** La scheda in prima pagina: cosa si e' provato e quando. */
+function mostraProve() {
+  const fatti = Object.keys(NOMI_LATO).filter((l) => prove[l]);
+  $("smDettagli").textContent = fatti.length ? `Attivi ${fatti.map((l) => NOMI_LATO[l].toLowerCase()).join(" e ")}` : `${QUANTI} squat di prova, se vuoi`;
+  for (const b of document.querySelectorAll("[data-prova]")) {
+    const fatta = prove[b.dataset.prova], giorno = fatta && new Date(fatta.quando).toLocaleDateString("it-IT", { day: "numeric", month: "long" });
+    b.textContent = fatta ? "Rifai" : "Fai la prova";
+    b.previousElementSibling.querySelector("small").textContent = !fatta ? (b.dataset.prova === "profilo" ? "Facoltativa" : "Da fare")
+      : obiettivo.profondita === "parallelo" && fatta.profondita === "mezzo" ? "Fatta per il mezzo squat: per il parallelo rifalla" : `Fatta il ${giorno}`;
+  }
+  $("btnTogliProve").hidden = !fatti.length;
+}
+
 function stato(testo, tono) {
   if ($("stato").textContent !== testo) $("stato").textContent = testo;
   $("stato").dataset.tono = tono;
@@ -395,12 +523,19 @@ function cerca(t, lm) {
 let nota = null; // { testo, clip, da }: scritta che per qualche secondo prende il posto dello stato
 const DURATA_NOTA = 2.5;
 
+/** Il corpo e' in un altro punto, o e' un altro: servono riferimenti nuovi, il conto riparte da reps. */
+function ricalibra(reps) {
+  motore.nuovaSerie();
+  motore.repCount = reps;
+  registro?.riparti(reps);
+}
 function ricomincia(t, reps, serie, testo, clip) {
   if (motore.repCount || reps || percorso.serie > 1) nota = { testo, clip, da: t }; // se non c'era niente da perdere non serve dirlo
   percorso = new Percorso(percorso.obiettivo);
   percorso.serie = serie;
-  motore.nuovaSerie();
-  motore.repCount = reps;
+  ricalibra(reps);
+  motore.limiti = limiti();
+  if (prova) prova.squat = [];
   sagoma.azzera();
   nascondiEsito();
 }
@@ -429,8 +564,8 @@ const DURATA_BENE = 1.1, DURATA_MALE = 1.7; // secondi: l'errore resta di piu' p
 let esitoFino = 0, esitoTimer = 0;
 
 /** Spunta verde, oppure X rossa con cosa correggere. Un consiglio che non e' un errore va sotto la spunta verde. */
-function mostraEsito(consiglio, errore) {
-  const e = $("esito"), dura = consiglio ? DURATA_MALE : DURATA_BENE;
+function mostraEsito(consiglio, errore, dura = consiglio ? DURATA_MALE : DURATA_BENE) {
+  const e = $("esito");
   nascondiEsito();
   e.dataset.esito = errore ? "male" : "bene";
   e.style.setProperty("--dura", `${dura}s`);
@@ -448,6 +583,15 @@ function nascondiEsito() {
 
 /** Voce del motore: al conteggio aggiunge a che punto e' la serie. */
 function parlaMotore(testo, clip) {
+  if (prova && clip[0] === "via") {
+    if (performance.now() / 1000 > prova.zittoFino) parla("Ci siamo. Fai cinque squat, bene e con calma", ["via", "cinque"]);
+    return;
+  }
+  if ((prova || registro) && /^n\d+$/.test(clip[0])) { // solo il numero: una correzione a meta' cambierebbe gli squat dopo
+    mostraEsito(null, false);
+    parla(`${motore.repCount}`, clip.slice(0, 1));
+    return;
+  }
   if (/^n\d+$/.test(clip[0])) {
     mostraEsito(SUGGERIMENTI[clip[1]], motore.feedbackTono === "errore");
     evento = percorso.dopoRep(motore.repCount);
@@ -462,8 +606,10 @@ function parlaMotore(testo, clip) {
   parla(testo, clip);
 }
 
-/** Sceso abbastanza. I fotogrammi letti in ritardo (vedi sospesi) non suonano: ci si sarebbe gia' rialzati. */
+/** Sceso abbastanza. I fotogrammi letti in ritardo (vedi sospesi) non suonano: ci si sarebbe gia' rialzati.
+ *  Nella prova e nella raccolta tace: ci si fermerebbe li', e non si vedrebbe fin dove si scende davvero. */
 function arrivato(t) {
+  if (prova || registro) return;
   if (performance.now() / 1000 - t < 0.4) suonaProfondita();
 }
 
@@ -534,9 +680,7 @@ function ciclo() {
     if (novita === "nuova") personaNuova(t);
     else if (novita === "torna") personaTornata(t);
     else if (novita === "spostato") {
-      const { repCount } = motore;
-      motore.nuovaSerie();
-      motore.repCount = repCount;
+      ricalibra(motore.repCount);
       sospesi.unshift(...recenti.splice(0));
     }
     sospesi.push([t, lm3d, lm2d, aspect, dorso]);
@@ -550,7 +694,10 @@ function ciclo() {
     // Finche' non si sa se e' un'altra persona il conto aspetta: poi si rilegge tutto, di chi e' giusto
     if (!chi.altro) {
       for (const f of sospesi.splice(0)) {
-        if (evento !== "serie" && evento !== "fine") motore.update(...f);
+        if (!["serie", "fine", "prova"].includes(evento)) {
+          registro?.fotogramma(...f);
+          motore.update(...f);
+        }
         recenti.push(f);
       }
       while (recenti.length && t - recenti[0][0] > 1.5) recenti.shift();
@@ -561,10 +708,13 @@ function ciclo() {
       testo = ultimo.testo;
       tono = ultimo.tono;
     } else {
-      testo = motore.feedbackText === PRONTO && !percorso.obiettivo.libero
+      testo = prova && motore.state === "IDLE" && motore.profilo !== (prova.lato === "profilo") ? METTITI[prova.lato][0]
+        : (prova || registro) && motore.feedbackText.startsWith("REP") ? `Squat ${motore.repCount}${prova ? ` di ${QUANTI}` : ""}`
+        : prova && motore.feedbackText === PRONTO ? `Fai ${QUANTI} squat, con calma`
+        : motore.feedbackText === PRONTO && !percorso.obiettivo.libero
         ? `Serie ${percorso.serie} di ${percorso.obiettivo.serie}, inizia pure`
         : MESSAGGI[motore.feedbackText] ?? frase(motore.feedbackText);
-      tono = motore.feedbackTono;
+      tono = (prova || registro) && motore.feedbackTono === "errore" ? "ok" : motore.feedbackTono; // qui gli errori non si dicono
       ultimo = { testo, tono };
     }
   }
@@ -581,6 +731,7 @@ function ciclo() {
   evento = null;
   if (cosa === "fine") completo = true;
   else if (cosa === "serie") iniziaRecupero(t);
+  else if (cosa === "prova") chiudiProva(t);
 }
 
 let ultimo = { testo: "", tono: "lavoro" };
@@ -614,6 +765,7 @@ function mostraObiettivo() {
   }
   for (const r of document.querySelectorAll('input[name="modo"]')) r.checked = (r.value === "libero") === libero;
   for (const r of document.querySelectorAll('input[name="profondita"]')) r.checked = r.value === profondita;
+  mostraProve();
 }
 function cambiaObiettivo(cosa) {
   Object.assign(obiettivo, cosa);
@@ -633,10 +785,22 @@ function etichettaVoce() {
   $("btnVoce").querySelector("use").setAttribute("href", voceAttiva() ? "#i-voce" : "#i-muto");
   $("btnVoce").setAttribute("aria-pressed", voceAttiva());
 }
-$("btnAvvia").onclick = avvia;
+$("btnAvvia").onclick = () => avvia();
+for (const b of document.querySelectorAll("[data-prova]")) b.onclick = () => avvia({ lato: b.dataset.prova });
+$("btnTogliProve").onclick = () => {
+  for (const lato of Object.keys(prove)) delete prove[lato];
+  salvaProva(prove);
+  mostraProve();
+};
+$("btnVeriMeno").onclick = () => cambiaVeri(-1);
+$("btnVeriPiu").onclick = () => cambiaVeri(1);
+$("btnVeri").onclick = () => { if (registro && !veri.salvato) $("riepilogo").close(); else confermaVeri(); };
+$("btnChiudi").onclick = (e) => { if (registro && !veri.salvato) { e.preventDefault(); confermaVeri(); } };
+$("riepilogo").oncancel = (e) => { if (registro && !veri.salvato) e.preventDefault(); }; // tasto Indietro premuto per sbaglio
+$("riepilogo").onclose = () => { if (veri.cambiato && !registro) confermaVeri(); }; // numero corretto e poi "Chiudi": vale
 $("btnFine").onclick = () => termina(completo);
 $("btnRiparti").onclick = riparti;
-$("btnCalib").onclick = () => motore.resetCalibration();
+$("btnCalib").onclick = () => { motore.resetCalibration(); registro?.riparti(motore.repCount); };
 $("btnCsv").onclick = scaricaCsv;
 $("btnVoce").onclick = () => {
   sblocca();
@@ -726,3 +890,6 @@ etichettaVoce();
 mostraObiettivo();
 disegnaCasa();
 attivaVetro();
+if (new URLSearchParams(location.search).has("raccolta")) {
+  import("./raccolta.js").then((r) => r.monta((serie) => avvia({ serie }), () => obiettivo.profondita)).catch(console.error);
+}

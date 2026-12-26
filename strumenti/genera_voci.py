@@ -8,7 +8,7 @@ Giovanni: Kyutai Pocket TTS italiano (CC BY 4.0) pip install pocket-tts soundfil
 
 Con "guida" in fondo genera <voce>-guida.mp3/.json: le frasi su serie, recupero e inquadratura,
 separate per poterle rifare senza toccare numeri e correzioni. Con "correzioni" genera <voce>-correzioni:
-le correzioni aggiunte dopo le prime. Con "ritmo" genera <voce>-ritmo.
+le correzioni aggiunte dopo le prime. Con "ritmo" genera <voce>-ritmo, con "prova" le frasi degli squat di prova.
 Modello di Serena: https://huggingface.co/rhasspy/piper-voices/tree/main/it/it_IT/serena/high
 """
 import json
@@ -59,11 +59,19 @@ CORREZIONI = {
 RITMO = {
     "piano": ["Scendi più piano.", "Prova a scendere più piano.", "Rallenta quando scendi."],
 }
-GRUPPI = {"guida": GUIDA, "correzioni": CORREZIONI, "ritmo": RITMO}
+PROVA = {
+    "difronte": ["Mettiti di fronte al telefono.", "Mettiti davanti al telefono, di fronte."],
+    "dilato": ["Mettiti di lato rispetto al telefono.", "Girati di lato, di profilo."],
+    "cinque": ["Fai cinque squat, bene e con calma.", "Adesso fai cinque squat, con calma."],
+    "provafatta": ["Prova riuscita, da adesso ti giudico sui tuoi squat!", "Prova riuscita, ottimo lavoro!"],
+    "diversi": ["I tuoi squat sono troppo diversi tra loro.", "Gli squat erano troppo diversi tra loro."],
+    "rifai": ["Rifacciamo la prova.", "Adesso rifacciamo la prova."],
+}
+GRUPPI = {"guida": GUIDA, "correzioni": CORREZIONI, "ritmo": RITMO, "prova": PROVA}
 NUMERO = ["Siamo a {n}.", "E sono {n}.", "Siamo a quota {n}.", "Siamo arrivati a {n}."]
 SCELTE = {
     "serena": {"ginocchia": 1, "talloni": 1, "n2": 1, "n6": 1, "n8": 1, "n13": 1, "n16": 1, "n19": 1, "n34": 1, "piano": 1},
-    "giovanni": {"profondo": 1, "talloni": 1, "ginocchia": 1, "n8": 1, "n11": 2, "n16": 1, "n20": 1, "recupera": 1, "piano": 1},
+    "giovanni": {"profondo": 1, "talloni": 1, "ginocchia": 1, "n8": 1, "n11": 2, "n16": 1, "n20": 1, "recupera": 1, "piano": 1, "rifai": 1},
 }
 
 
