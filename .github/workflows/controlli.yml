@@ -21,7 +21,7 @@ jobs:
       matrix:
         include:
           - nome: Conteggio
-            comando: node --test test/conteggio.test.mjs test/schiena.test.mjs test/identita.test.mjs
+            comando: node --test test/conteggio.test.mjs test/schiena.test.mjs test/verticale.test.mjs test/identita.test.mjs
           - nome: App in Chrome
             comando: npm ci --prefix test && node --test test/app.test.mjs
           - nome: Offline

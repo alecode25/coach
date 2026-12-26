@@ -41,9 +41,13 @@ Una ripetizione conta solo se scende anche il bacino: alzare un piede o un ginoc
 Di fronte la profondità si legge da quanto scende il bacino, perché MediaPipe da davanti può sbagliare l'angolo del ginocchio di oltre 50 gradi.
 Le ginocchia si giudicano una per una rispetto alla punta del piede. La soglia viene da pochi video di due persone: è provvisoria.
 
-Il telefono può essere un po' storto: da fermo in piedi la linea da metà piede alle spalle fa da filo a piombo (`_leggiPendenza` in `web/engine.js`)
-e tutti i punti vengono raddrizzati di quell'angolo prima di misurare schiena e profondità (`telefono_storto_deg` nel CSV).
-La lettura sbaglia di circa 3 gradi, a volte 5. Oltre 20 gradi l'app chiede di raddrizzarlo. Se il telefono si sposta durante la serie serve "Ricalibra".
+Il telefono può essere un po' storto: tutti i punti vengono raddrizzati prima di misurare schiena e profondità (`telefono_storto_deg` nel CSV).
+La pendenza si legge dalle righe verticali della stanza, come porte, finestre, mobili e rack (`web/verticale.js`), partendo da quella del corpo:
+da fermo in piedi la linea da metà piede alle spalle fa da filo a piombo, ma anche chi sta fermo pende di qualche grado (`_leggiPendenza` in `web/engine.js`).
+Sui sei video di prova ruotati da -15 a +15 gradi l'errore è al massimo di 0,6 gradi. Se la stanza non ha righe chiare (muro vuoto, all'aperto)
+resta la lettura dal corpo, che sbaglia di circa 3 gradi, a volte 5. Due volte al secondo si ricontrolla: se il telefono si è spostato la correzione
+cambia da sola in circa un secondo, senza righe solo quando si sta fermi in piedi. Nella ripetizione in cui si è mosso l'inclinazione della schiena non viene giudicata.
+Oltre 20 gradi l'app chiede di raddrizzarlo. Il sensore di inclinazione del telefono non si usa: su iPhone richiederebbe un permesso in più.
 
 L'allenamento può essere a serie (ripetizioni e recupero a scelta, `web/obiettivo.js`) o libero, con profondità
 "mezzo squat" o "parallelo". "Perfetto" vuol dire che da quel lato si è misurato tutto e non c'erano errori; se qualcosa non si vedeva

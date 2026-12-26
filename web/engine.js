@@ -71,6 +71,9 @@ const MEMORIA_CALIB = 6; // secondi
 // Gradi: oltre si chiede di raddrizzare il telefono. Sotto si corregge sempre, anche di poco: ignorare le pendenze
 // piccole somma il loro errore a quello della lettura, circa 3 gradi, e uno squat giusto puo' risultare sbagliato
 const PENDENZA_MASSIMA = 20;
+const SPOSTATO = 2; // gradi: se la pendenza cambia di piu' il telefono e' stato mosso. Due letture della stessa stanza differiscono di meno
+const CONTROLLO = 0.5; // secondi tra due letture della pendenza
+const GIRATO = [5, 3]; // letto dal corpo: gradi minimi, e quanto possono differire tibie, cosce e busto
 const PIEGA_MINIMA = 40; // gradi del ginocchio in meno di quando si sta in piedi: sotto non e' una ripetizione
 const DURATA_MINIMA = 0.4; // secondi: uno squat svelto ne dura circa 0.5 tra discesa e risalita
 const SOGLIA_VALGO = 0.82;
@@ -132,16 +135,24 @@ function filoAPiombo(p2) {
   return (Math.atan2(sx - px, py - sy) * 180) / Math.PI;
 }
 
+/** Direzione di tibie, cosce e busto nell'immagine, in gradi. */
+function direzioni(p2) {
+  const [c, g, a, s] = [CAVIGLIA, GINOCCHIO, ANCA, SPALLA].map((l) => meanVec(l.map((i) => p2[i])));
+  return [[c, g], [g, a], [a, s]].map(([da, verso]) => (Math.atan2(verso[0] - da[0], da[1] - verso[1]) * 180) / Math.PI);
+}
+
 /** Vero se il telefono e' troppo storto per correggere le misure. lm: landmark immagine di chi sta in piedi. */
 export const troppoStorto = (lm, aspect) => Math.abs(filoAPiombo(lm.map(({ x, y }) => [x * aspect, y]))) > PENDENZA_MASSIMA;
 
 export class SquatEngine {
   /** Callback opzionali fornite dall'app: parla(testo, clip), salva(riga) e arrivato(t), chiamata mentre si scende, appena si e'
-   *  alla profondita' scelta; t e' l'istante del fotogramma. profondita: "mezzo" o "parallelo". */
-  constructor({ parla = () => {}, salva = () => {}, arrivato = () => {}, profondita = "mezzo" } = {}) {
+   *  alla profondita' scelta; t e' l'istante del fotogramma. verticale(lm, atteso) legge dalla stanza di quanti gradi e' storto
+   *  il telefono, vicino a quelli attesi, o null se non si capisce (verticale.js). profondita: "mezzo" o "parallelo". */
+  constructor({ parla = () => {}, salva = () => {}, arrivato = () => {}, verticale = () => null, profondita = "mezzo" } = {}) {
     this.parla = parla;
     this.salva = salva;
     this.arrivato = arrivato;
+    this.verticale = verticale;
     this.profondita = profondita in PROFONDITA ? profondita : "mezzo";
     this.repCount = 0;
     this.profilo = false;
@@ -157,8 +168,10 @@ export class SquatEngine {
     this.calibBuffer = [];
     this.passati = []; // misure di chi e' gia' partito prima della calibrazione
     this.baseline = null;
-    this.pendenza = 0; // gradi di cui il telefono e' storto, letti durante la calibrazione
+    this.pendenza = 0; // gradi di cui il telefono e' storto, letti durante la calibrazione e poi ricontrollati
     this.storto = false; // troppo per correggere
+    this.sospetto = null; // nuova pendenza letta una volta sola, da confermare
+    this.fermoDa = null; // in attesa, da quando il bacino non si muove
     this.piccoRiposo = 0; // angolo massimo da quando e' in attesa
     this.calo = 0;
     this.scie = []; // [t, altezza del bacino] dell'ultimo mezzo secondo
@@ -237,6 +250,7 @@ export class SquatEngine {
       return ginocchio;
     }
     this._macchinaAStati(t, ginocchio, ...altre);
+    this._ricontrollaPendenza(letto);
     return ginocchio;
   }
 
@@ -351,12 +365,43 @@ export class SquatEngine {
     this.rilettura = false;
   }
 
-  /** Legge la pendenza del telefono da chi sta in piedi; false se e' troppa per correggerla. */
+  /** Legge la pendenza del telefono dalla stanza, o se non si capisce da chi sta in piedi; false se e' troppa per correggerla. */
   _leggiPendenza(b) {
-    const gradi = median(b.map((x) => filoAPiombo(x.letto.p2)));
+    const corpo = median(b.map((x) => filoAPiombo(x.letto.p2)));
+    const gradi = this.verticale(b.at(-1).letto.lm2d, corpo) ?? corpo;
     this.storto = Math.abs(gradi) > PENDENZA_MASSIMA;
-    if (!this.storto) this.pendenza = gradi;
-    return !this.storto;
+    if (this.storto) return false;
+    this.pendenza = gradi;
+    this.direzioni = medianVec(b.map((x) => direzioni(x.letto.p2)));
+    this.prossimoControllo = b.at(-1).t + CONTROLLO;
+    return true;
+  }
+
+  /** Due volte al secondo: se il telefono e' stato spostato corregge la pendenza, senza fermare la serie. */
+  _ricontrollaPendenza(letto) {
+    const { t, p2, lm2d } = letto;
+    if (t < this.prossimoControllo) return;
+    this.prossimoControllo = t + CONTROLLO;
+    // Il corpo dice di quanto e' girata l'immagine solo da fermo
+    const fermo = this.fermoDa !== null && t - this.fermoDa >= FERMO.secondi;
+    const giri = fermo ? direzioni(p2).map((g, i) => g - this.direzioni[i]) : [0], giro = median(giri);
+    // Se la stanza non risponde decide lui, ma solo se e' girato tutto insieme: chi si piega muove busto e gambe in modo diverso
+    const intero = Math.abs(giro) > GIRATO[0] && giri.every((g) => Math.abs(g - giro) < GIRATO[1]);
+    const gradi = this.verticale(lm2d, this.pendenza + giro) ?? this.pendenza + (intero ? giro : 0);
+    const prima = this.sospetto, cambio = gradi - this.pendenza;
+    this.sospetto = Math.abs(cambio) > SPOSTATO ? gradi : null;
+    if (this.sospetto === null || prima === null || Math.abs(gradi - prima) > SPOSTATO) return; // servono due letture uguali di fila
+    if (Math.abs(gradi) > PENDENZA_MASSIMA) { this.resetCalibration(); return; } // la calibrazione chiede di raddrizzarlo
+    const anca = () => this._misure(letto).at(-1).anca, vecchia = anca();
+    this.pendenza = gradi;
+    this.sospetto = null;
+    this.direzioni = this.direzioni.map((g) => g + cambio);
+    this.baseline.anca += anca() - vecchia;
+    this.scie = [];
+    if (this.state === "IDLE") return;
+    this.spostato = true; // le inclinazioni misurate fin qui, in questa ripetizione, non valgono
+    this.maxTorsoLeanExcess = 0;
+    this.ultimi.schiena = [];
   }
 
   /** Ginocchio e posizione del corpo di chi sta in piedi: da qui si misura quanto scende il bacino. */
@@ -437,7 +482,9 @@ export class SquatEngine {
           }
         }
         // Basta un passo per cambiare queste: seguono anche chi non tende del tutto le gambe, ma non chi sta gia' scendendo
-        if (ginocchio > sogliaInizio && this._bacinoFermo(t, corpo)) this._seguiCorpo(corpo, 0.2);
+        const fermo = ginocchio > sogliaInizio && this._bacinoFermo(t, corpo);
+        if (fermo) this._seguiCorpo(corpo, 0.2);
+        this.fermoDa = fermo ? this.fermoDa ?? t : null;
         return;
       }
     }
@@ -493,8 +540,10 @@ export class SquatEngine {
 
   _iniziaRep(t, ginocchio) {
     this.confermeSu = 0;
+    this.fermoDa = null;
     this.state = "DISCESA";
     this.segnalata = false; // gia' detto che si e' scesi abbastanza
+    this.spostato = false; // il telefono si e' mosso durante la ripetizione
     this.inizioRep = t;
     this.minKneeAngle = ginocchio;
     this.picco = ginocchio;
@@ -660,7 +709,7 @@ export class SquatEngine {
     if (!this.profilo && this.maxHeelLift > SOGLIA_TALLONE_M) errori.push("TALLONI SOLLEVATI");
     const dentro = this._ginocchioInDentro();
     if (this.minKneeAnkleRatio < SOGLIA_VALGO || dentro?.valore < SOGLIA_GINOCCHIO) errori.push("GINOCCHIA IN DENTRO");
-    if (this.maxTorsoLeanExcess > SOGLIA_SCHIENA_DEG) errori.push("SCHIENA TROPPO INCLINATA");
+    if (this.maxTorsoLeanExcess > SOGLIA_SCHIENA_DEG && this.sospetto === null) errori.push("SCHIENA TROPPO INCLINATA");
     const sporge = this.sporgenze.length < 3 ? null : median(this.sporgenze);
     if (sporge > SOGLIA_SPORGENZA) errori.push("SCHIENA CURVA");
     const collo = this._colloRep();
@@ -669,7 +718,7 @@ export class SquatEngine {
     // "Perfetto" solo se si e' misurato tutto quello che da questo lato si puo' vedere
     const misurato = {
       "POCO PROFONDO": true,
-      "SCHIENA TROPPO INCLINATA": true,
+      "SCHIENA TROPPO INCLINATA": !this.spostato && this.sospetto === null,
       "GINOCCHIA IN DENTRO": !this.baseline.profilo && this.ginocchia.every((v) => v.length >= 4), // tutte e due
       "TALLONI SOLLEVATI": !this.profilo && this.piediVisti >= this.fotogrammi / 2,
       "SCHIENA CURVA": sporge !== null,
