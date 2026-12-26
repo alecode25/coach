@@ -135,6 +135,7 @@
     <h2>Recupero</h2>
     <div class="anello"><svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="46"/><circle id="recAnello" cx="50" cy="50" r="46" pathLength="1"/></svg><b id="recTempo" role="timer"></b></div>
     <p id="recSerie"></p>
+    <p id="recRitmo" class="nota" hidden></p>
     <button id="btnRiparti" class="primario">Riparti ora</button>
   </section>
   <nav class="barra vetro" aria-label="Comandi allenamento">
@@ -148,6 +149,12 @@
   <h2 id="rTitolo"></h2>
   <p id="rTesto"></p>
   <ul id="rErrori"></ul>
+  <section id="rAndamento" aria-labelledby="rAndamentoT" hidden>
+    <h3 id="rAndamentoT">Andamento</h3>
+    <div id="rStanchezza"></div>
+    <div id="rGrafici"></div>
+    <p id="rDiscesa" class="nota" hidden></p>
+  </section>
   <dl id="rControlli"></dl>
   <p id="rConsiglio" class="nota" hidden></p>
   <form method="dialog"><button class="primario">Chiudi</button></form>
