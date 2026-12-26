@@ -4,6 +4,7 @@ const OGNI = 0.1;          // secondi tra due letture: copiare la sagoma dalla s
 const DA = 0.1, A = 0.8;   // tratto di schiena guardato: 0 = spalle, 1 = anche. Piu' giu' comincia il sedere
 const PASSI = 14;
 const BUCO = 0.03;         // vuoti nella sagoma da ignorare, in lunghezze del busto
+const GRADINO = 0.08;      // salto tra due altezze vicine, in lunghezze del busto: e' il bordo di uno zaino, non una schiena
 const RIENTRO = 0.05;      // la linea sta appena dentro il corpo, in lunghezze del busto
 const TIENI = 1;           // secondi senza letture prima che la linea svanisca
 const SVANISCE = 0.3, SCIVOLA = 0.12; // secondi per apparire o sparire, e per raggiungere una lettura nuova
@@ -27,7 +28,7 @@ function asse(lm, w, h) {
 }
 
 /** Distanza del contorno dal busto a ogni altezza, in lunghezze del busto: positiva da un lato, negativa dall'altro.
- *  Null se la schiena non si vede tutta. */
+ *  Null se la schiena non si vede tutta, o se la copre uno zaino. */
 export function contorno(maschera, w, h, lm) {
   const [sx, sy, ux, uy] = asse(lm, w, h), busto = Math.hypot(ux, uy);
   if (busto < 40) return null; // troppo lontano per leggere una curva
@@ -44,8 +45,9 @@ export function contorno(maschera, w, h, lm) {
       if (x < 0 || y < 0 || x >= w || y >= h) return null; // schiena tagliata dal bordo dell'immagine
       if (maschera[y * w + x] > 0.5) ultimo = d;
     }
-    if (!ultimo) return null;
-    bordo.push((lato * ultimo) / busto);
+    const distanza = (lato * ultimo) / busto;
+    if (!ultimo || (bordo.length && Math.abs(distanza - bordo.at(-1)) > GRADINO)) return null;
+    bordo.push(distanza);
   }
   return bordo;
 }
@@ -58,6 +60,10 @@ export function sporgenza(bordo) {
   return (lato * somma) / (PASSI - 1);
 }
 
+/** Le due misure che servono al motore: quanto sporge e quanto e' lontana in media dall'asse del busto, in lunghezze del busto.
+ *  La seconda dice se tra la schiena e il contorno c'e' della stoffa. */
+export const misura = (bordo) => ({ sporge: sporgenza(bordo), spessore: bordo.reduce((s, v) => s + Math.abs(v), 0) / bordo.length });
+
 export class Sagoma {
   constructor() { this.azzera(); }
 
@@ -69,7 +75,7 @@ export class Sagoma {
     this.tCurva = -Infinity;
   }
 
-  /** Restituisce la sporgenza, o null se non si e' letto. Va chiamata dentro la risposta di MediaPipe: dopo, la maschera non vale piu'. */
+  /** Restituisce la misura() della schiena, o null se non si e' letto. Va chiamata dentro la risposta di MediaPipe: dopo, la maschera non vale piu'. */
   leggi(t, maschera, lm) {
     if (!maschera || !lm || t < this.prossima) return null;
     this.prossima = t + OGNI;
@@ -79,7 +85,7 @@ export class Sagoma {
     const bordo = contorno(valori, maschera.width, maschera.height, lm);
     if (!bordo) return null;
     this.ultima = { t, linea: CENTRI.map((i) => (bordo[i - 1] + bordo[i] + bordo[i + 1]) / 3) };
-    return sporgenza(bordo);
+    return misura(bordo);
   }
 
   /** Linea della schiena sulla posa attuale: { punti in pixel, alfa }, o null. Appare, si muove e svanisce senza scatti. */

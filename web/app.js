@@ -106,7 +106,7 @@ function disegnaCasa() {
 
 function scaricaCsv() {
   const colonne = ["timestamp", "rep", "min_knee_angle", "hip_knee_diff_m", "max_heel_lift_m",
-    "min_knee_ratio", "torso_excess_deg", "esito", "serie", "persona", "telefono_storto_deg", "testa_in_avanti_deg", "sporgenza_schiena", "ginocchio_punta", "ginocchio_lato", "vista", "controllati"];
+    "min_knee_ratio", "torso_excess_deg", "esito", "serie", "persona", "telefono_storto_deg", "testa_in_avanti_deg", "sporgenza_schiena", "spessore_schiena", "ginocchio_punta", "ginocchio_lato", "vista", "controllati"];
   const righe = [colonne.join(","), ...log.map((r) => colonne.map((c) => JSON.stringify(r[c] ?? "")).join(","))];
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([righe.join("\n")], { type: "text/csv" }));
@@ -449,7 +449,7 @@ function ciclo() {
   const daLeggere = motore.profilo || scheletro.profilo || guardiano.inAttesa;
   const ris = guardaPosa(pose, video, (maschera, lm) => (daLeggere ? sagoma.leggi(t, maschera, lm) : null));
   let { lm2d } = ris;
-  const { lm3d, extra: sporge } = ris;
+  const { lm3d, extra: dorso } = ris;
   if (lm2d && oggetti?.detectForVideo && guardiano.serveControllo(t, inMovimento) && !verifica(t, lm2d)) lm2d = null;
 
   let testo = "", tono = "avviso"; // senza una persona parla l'avviso, non lo stato
@@ -466,7 +466,7 @@ function ciclo() {
       motore.repCount = repCount;
       sospesi.unshift(...recenti.splice(0));
     }
-    sospesi.push([t, lm3d, lm2d, aspect, sporge]);
+    sospesi.push([t, lm3d, lm2d, aspect, dorso]);
     if (oggetti?.detectForVideo && (chi.estraneo || !inMovimento) && chi.daCercare(t) && cerca(t, lm2d)) {
       sospesi.length = 0;
       lm2d = null;
